@@ -1,0 +1,546 @@
+package com.defha.keyboard;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Pure typing logic (no Android dependencies) so it can be JVM-tested:
+ *  suggestions, corrections, AutoText, quick fixes, backup format. */
+public final class Logic {
+    private Logic() {}
+
+    /** Gesture actions (index = stored value). */
+    public static final String[] GESTURE_NAMES = {
+        "لا شيء", "تبديل اللغة", "حذف كلمة", "إخفاء الكيبورد", "الرموز", "الإيموجي",
+        "الإعدادات", "لصق من الحافظة", "أخذ أول اقتراح", "حروف كبيرة / تشكيل",
+        "العبارات المزخرفة", "زخرفة آخر كلمة", "لوحة الحافظة"
+    };
+    public static final int G_NONE = 0, G_LANG = 1, G_DELETE_WORD = 2, G_HIDE = 3,
+            G_SYMBOLS = 4, G_EMOJI = 5, G_SETTINGS = 6, G_PASTE = 7,
+            G_FIRST_SUGGESTION = 8, G_CAPS = 9, G_PHRASES = 10, G_DECORATE = 11,
+            G_CLIPBOARD = 12;
+
+    // normalized built-in dictionaries, computed once (not per keystroke)
+    private static String[] normArabic;
+    private static String[] normEnglish;
+
+    private static String[] normalizedDict(boolean arabic) {
+        if (arabic) {
+            if (normArabic == null) normArabic = normalizeAll(Dict.ARABIC);
+            return normArabic;
+        }
+        if (normEnglish == null) normEnglish = normalizeAll(Dict.ENGLISH);
+        return normEnglish;
+    }
+
+    private static String[] normalizeAll(String[] words) {
+        String[] out = new String[words.length];
+        for (int i = 0; i < words.length; i++) out[i] = normalize(words[i]);
+        return out;
+    }
+
+    // ---------- word helpers ----------
+
+    public static boolean isWordChar(char c) {
+        return Character.isLetter(c) || c == '\'' || c == 'ـ'
+                || (c >= 'ً' && c <= 'ٟ') || c == 'ٰ';
+    }
+
+    /** The word immediately before the cursor in {@code before} (may be ""). */
+    public static String currentWord(String before) {
+        if (before == null) return "";
+        int end = before.length();
+        int start = end;
+        while (start > 0 && isWordChar(before.charAt(start - 1))) start--;
+        return before.substring(start, end);
+    }
+
+    public static boolean isArabic(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '؀' && c <= 'ۿ') return true;
+        }
+        return false;
+    }
+
+    /** Strip Arabic diacritics/tatweel and unify letter forms for matching. */
+    public static String normalize(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 'ً' && c <= 'ٟ') || c == 'ٰ' || c == 'ـ') continue;
+            switch (c) {
+                case 'أ': case 'إ': case 'آ': case 'ٱ': c = 'ا'; break;
+                case 'ؤ': c = 'و'; break;
+                case 'ئ': c = 'ي'; break;
+                case 'ة': c = 'ه'; break;
+                case 'ى': c = 'ي'; break;
+                default: break;
+            }
+            sb.append(Character.toLowerCase(c));
+        }
+        return sb.toString();
+    }
+
+    // ---------- suggestions ----------
+
+    /**
+     * Ranked completions/corrections for {@code typed}.
+     * Sources, best first: learned words, custom dictionary, built-in dictionary.
+     * Prefix matches rank above edit-distance corrections.
+     */
+    public static List<String> suggestions(String typed, boolean arabic,
+                                           Map<String, Integer> learned,
+                                           List<String> custom, int limit) {
+        List<String> out = new ArrayList<>();
+        if (typed == null || typed.length() == 0 || limit <= 0) return out;
+        String norm = normalize(typed);
+        if (norm.length() == 0) return out;
+
+        // score: lower is better
+        Map<String, Double> scored = new LinkedHashMap<>();
+        if (learned != null) {
+            for (Map.Entry<String, Integer> e : learned.entrySet()) {
+                String w = e.getKey();
+                if (w == null || w.equals(typed)) continue;
+                String nw = normalize(w);
+                if (nw.startsWith(norm) && nw.length() > norm.length()) {
+                    double score = 0.0 - Math.min(0.9, e.getValue() * 0.05) + nw.length() * 0.001;
+                    putMin(scored, w, score);
+                }
+            }
+        }
+        if (custom != null) {
+            for (String w : custom) {
+                if (w == null || w.equals(typed)) continue;
+                String nw = normalize(w);
+                if (nw.startsWith(norm) && nw.length() > norm.length())
+                    putMin(scored, w, 1.0 + nw.length() * 0.001);
+            }
+        }
+        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] ndict = normalizedDict(arabic);
+        for (int i = 0; i < dict.length; i++) {
+            String w = dict[i];
+            if (w.equals(typed)) continue;
+            String nw = ndict[i];
+            if (nw.startsWith(norm) && nw.length() > norm.length())
+                putMin(scored, w, 2.0 + i * 0.0001 + nw.length() * 0.001);
+        }
+        // corrections (only when the typed word is not itself a known word)
+        if (!isKnownWord(typed, arabic, learned, custom) && norm.length() >= 3) {
+            addCorrections(scored, norm, dict, 3.0);
+            if (custom != null) addCorrections(scored, norm, custom.toArray(new String[0]), 2.8);
+            if (learned != null)
+                addCorrections(scored, norm, learned.keySet().toArray(new String[0]), 2.6);
+        }
+        List<Map.Entry<String, Double>> entries = new ArrayList<>(scored.entrySet());
+        Collections.sort(entries, new Comparator<Map.Entry<String, Double>>() {
+            @Override public int compare(Map.Entry<String, Double> a, Map.Entry<String, Double> b) {
+                int c = Double.compare(a.getValue(), b.getValue());
+                return c != 0 ? c : a.getKey().compareTo(b.getKey());
+            }
+        });
+        for (Map.Entry<String, Double> e : entries) {
+            if (out.size() >= limit) break;
+            out.add(matchCase(typed, e.getKey()));
+        }
+        return out;
+    }
+
+    private static void putMin(Map<String, Double> map, String key, double score) {
+        Double old = map.get(key);
+        if (old == null || score < old) map.put(key, score);
+    }
+
+    private static void addCorrections(Map<String, Double> scored, String normTyped,
+                                       String[] words, double base) {
+        int maxDist = normTyped.length() <= 4 ? 1 : 2;
+        for (String w : words) {
+            if (w == null) continue;
+            String nw = normalize(w);
+            if (Math.abs(nw.length() - normTyped.length()) > maxDist) continue;
+            if (nw.equals(normTyped)) continue;
+            int d = editDistance(normTyped, nw, maxDist);
+            if (d <= maxDist) putMin(scored, w, base + d * 0.1 + nw.length() * 0.001);
+        }
+    }
+
+    public static boolean isKnownWord(String word, boolean arabic,
+                                      Map<String, Integer> learned, List<String> custom) {
+        if (word == null || word.length() == 0) return true;
+        String nw = normalize(word);
+        if (learned != null) {
+            for (String w : learned.keySet()) if (normalize(w).equals(nw)) return true;
+        }
+        if (custom != null) {
+            for (String w : custom) if (normalize(w).equals(nw)) return true;
+        }
+        for (String w : normalizedDict(arabic)) if (w.equals(nw)) return true;
+        return false;
+    }
+
+    /** Best single correction for auto-correct on word finish, or null. */
+    public static String correction(String typed, boolean arabic,
+                                    Map<String, Integer> learned, List<String> custom) {
+        if (typed == null || typed.length() < 3) return null;
+        if (isKnownWord(typed, arabic, learned, custom)) return null;
+        String fix = quickFix(typed);
+        if (fix != null) return matchCase(typed, fix);
+        String norm = normalize(typed);
+        int maxDist = norm.length() <= 4 ? 1 : 2;
+        String best = null;
+        int bestDist = maxDist + 1;
+        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] ndict = normalizedDict(arabic);
+        for (int i = 0; i < dict.length; i++) {
+            String w = dict[i];
+            String nw = ndict[i];
+            if (Math.abs(nw.length() - norm.length()) > maxDist || nw.equals(norm)) continue;
+            int d = editDistance(norm, nw, maxDist);
+            if (d < bestDist) { bestDist = d; best = w; if (d == 1) break; }
+        }
+        return best == null ? null : matchCase(typed, best);
+    }
+
+    public static String quickFix(String typed) {
+        if (typed == null) return null;
+        String lower = typed.toLowerCase();
+        for (String[] pair : Dict.QUICK_FIXES) {
+            if (pair[0].equals(lower) || pair[0].equals(typed)) return pair[1];
+        }
+        return null;
+    }
+
+    /** Preserve the typed word's capitalization pattern on a suggestion. */
+    public static String matchCase(String typed, String suggestion) {
+        if (typed == null || typed.length() == 0 || suggestion == null || suggestion.length() == 0)
+            return suggestion;
+        if (isArabic(typed) || isArabic(suggestion)) return suggestion;
+        boolean allUpper = typed.length() > 1 && typed.equals(typed.toUpperCase())
+                && !typed.equals(typed.toLowerCase());
+        if (allUpper) return suggestion.toUpperCase();
+        if (Character.isUpperCase(typed.charAt(0)))
+            return Character.toUpperCase(suggestion.charAt(0)) + suggestion.substring(1);
+        return suggestion;
+    }
+
+    public static int editDistance(String a, String b, int max) {
+        int n = a.length(), m = b.length();
+        if (Math.abs(n - m) > max) return max + 1;
+        int[] prev = new int[m + 1];
+        int[] cur = new int[m + 1];
+        for (int j = 0; j <= m; j++) prev[j] = j;
+        for (int i = 1; i <= n; i++) {
+            cur[0] = i;
+            int rowMin = cur[0];
+            for (int j = 1; j <= m; j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + cost);
+                // transposition
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2)
+                        && a.charAt(i - 2) == b.charAt(j - 1)) {
+                    // approximate with cost of substitution path minus 1
+                    cur[j] = Math.min(cur[j], prev[j - 1]);
+                }
+                rowMin = Math.min(rowMin, cur[j]);
+            }
+            if (rowMin > max) return max + 1;
+            int[] tmp = prev; prev = cur; cur = tmp;
+        }
+        return prev[m];
+    }
+
+    // ---------- AutoText ----------
+
+    /** Expansion for an exact shortcut match, or null. */
+    public static String autoTextExpansion(String word, Map<String, String> shortcuts) {
+        if (word == null || shortcuts == null) return null;
+        String v = shortcuts.get(word);
+        if (v == null) v = shortcuts.get(word.toLowerCase());
+        return (v == null || v.length() == 0) ? null : v;
+    }
+
+    // ---------- sentence helpers ----------
+
+    /** True when the next typed letter should be capitalized (English). */
+    public static boolean shouldCapitalize(String before) {
+        if (before == null || before.trim().length() == 0) return true;
+        String t = before.replaceAll("\\s+$", "");
+        if (t.length() == 0) return true;
+        char last = t.charAt(t.length() - 1);
+        if (last == '.' || last == '!' || last == '?' || last == '؟' || last == '\n') {
+            // require that there was a space/newline after the punctuation,
+            // unless the field starts with it
+            return before.length() > t.length() || t.length() == 1;
+        }
+        return false;
+    }
+
+    /** Double-space -> period: text before cursor ends with "word " and user pressed space. */
+    public static boolean isDoubleSpacePeriod(String before) {
+        if (before == null || before.length() < 2) return false;
+        if (!before.endsWith(" ")) return false;
+        char prev = before.charAt(before.length() - 2);
+        return Character.isLetterOrDigit(prev) || prev == ')' || prev == '"';
+    }
+
+    /** After sentence punctuation, a following letter usually wants a space first. */
+    public static boolean needsAutoSpace(String before, String next) {
+        if (before == null || before.length() == 0 || next == null || next.length() == 0)
+            return false;
+        char last = before.charAt(before.length() - 1);
+        char n = next.charAt(0);
+        if (!Character.isLetter(n)) return false;
+        return last == '.' || last == ',' || last == '!' || last == '?'
+                || last == '،' || last == '؛' || last == '؟' || last == ':' || last == ';';
+    }
+
+
+    // ---------- next-word prediction (bigram, learned locally) ----------
+
+    /** The word before the current (just-finished) word, or "". */
+    public static String previousWord(String before, String current) {
+        if (before == null || current == null) return "";
+        String head = before;
+        if (head.endsWith(current))
+            head = head.substring(0, head.length() - current.length());
+        int end = head.length();
+        while (end > 0 && !isWordChar(head.charAt(end - 1))) end--;
+        int start = end;
+        while (start > 0 && isWordChar(head.charAt(start - 1))) start--;
+        return head.substring(start, end);
+    }
+
+    private static String bigramKey(String prev, String next) {
+        return normalize(prev) + "\t" + next;
+    }
+
+    public static void learnBigram(Map<String, Integer> bigrams, String prev, String next) {
+        if (bigrams == null || prev == null || next == null) return;
+        if (prev.length() < 2 || next.length() < 2) return;
+        if (normalize(prev).equals(normalize(next))) return;
+        String key = bigramKey(prev, next);
+        Integer n = bigrams.get(key);
+        bigrams.put(key, n == null ? 1 : n + 1);
+    }
+
+    /** Most likely next words after {@code prev}, best first. */
+    public static List<String> nextWords(String prev, Map<String, Integer> bigrams, int limit) {
+        List<String> out = new ArrayList<>();
+        if (prev == null || prev.length() == 0 || bigrams == null || limit <= 0) return out;
+        String prefix = normalize(prev) + "\t";
+        List<Map.Entry<String, Integer>> hits = new ArrayList<>();
+        for (Map.Entry<String, Integer> e : bigrams.entrySet())
+            if (e.getKey().startsWith(prefix)) hits.add(e);
+        Collections.sort(hits, new Comparator<Map.Entry<String, Integer>>() {
+            @Override public int compare(Map.Entry<String, Integer> a,
+                                         Map.Entry<String, Integer> b) {
+                return Integer.compare(b.getValue(), a.getValue());
+            }
+        });
+        for (Map.Entry<String, Integer> e : hits) {
+            if (out.size() >= limit) break;
+            String word = e.getKey().substring(prefix.length());
+            if (!out.contains(word)) out.add(word);
+        }
+        return out;
+    }
+
+    public static Map<String, Integer> parseBigrams(String stored) {
+        Map<String, Integer> map = new HashMap<>();
+        if (stored == null || stored.length() == 0) return map;
+        for (String line : stored.split("\n")) {
+            int eq = line.lastIndexOf('=');
+            if (eq <= 0) continue;
+            try {
+                map.put(line.substring(0, eq),
+                        Integer.parseInt(line.substring(eq + 1).trim()));
+            } catch (NumberFormatException ignored) { }
+        }
+        return map;
+    }
+
+    public static String formatBigrams(Map<String, Integer> bigrams, int maxEntries) {
+        return formatLearned(bigrams, maxEntries);
+    }
+
+    // ---------- clipboard history (local only) ----------
+
+    /** New history with {@code item} first, de-duplicated and capped. */
+    public static List<String> clipHistoryAdd(List<String> history, String item, int cap) {
+        List<String> out = new ArrayList<>();
+        if (item == null) return history == null ? out : new ArrayList<>(history);
+        String trimmed = item.trim();
+        if (trimmed.length() == 0 || trimmed.length() > 2000)
+            return history == null ? out : new ArrayList<>(history);
+        out.add(trimmed);
+        if (history != null) {
+            for (String h : history) {
+                if (out.size() >= cap) break;
+                if (h != null && !h.equals(trimmed)) out.add(h);
+            }
+        }
+        return out;
+    }
+
+    // ---------- backup format ----------
+
+    public static final int BACKUP_VERSION = 2;
+
+    /** Serialize everything user-owned into one JSON document. */
+    public static String backupToJson(Map<String, Object> prefs,
+                                      Map<String, String> autoText,
+                                      List<String> customDict,
+                                      List<String> smileys,
+                                      List<String> domains,
+                                      Map<String, Integer> learned) {
+        return backupToJson(prefs, autoText, customDict, smileys, domains, learned,
+                null, null, null, null, null);
+    }
+
+    /** v2 backup: also phrases, quick rows, decor row and bigrams.
+     *  Clipboard history is deliberately never backed up. */
+    public static String backupToJson(Map<String, Object> prefs,
+                                      Map<String, String> autoText,
+                                      List<String> customDict,
+                                      List<String> smileys,
+                                      List<String> domains,
+                                      Map<String, Integer> learned,
+                                      Map<String, List<String>> phrases,
+                                      List<String> quickPhrases,
+                                      List<String> quickEmoji,
+                                      List<String> decor,
+                                      Map<String, Integer> bigrams) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("app", "com.defha.keyboard");
+        root.put("backupVersion", BACKUP_VERSION);
+        root.put("prefs", new LinkedHashMap<>(prefs));
+        root.put("autoText", new LinkedHashMap<>(autoText));
+        root.put("customDict", new ArrayList<>(customDict));
+        root.put("smileys", new ArrayList<>(smileys));
+        root.put("domains", new ArrayList<>(domains));
+        Map<String, Object> learnedObj = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : learned.entrySet())
+            learnedObj.put(e.getKey(), e.getValue());
+        root.put("learned", learnedObj);
+        if (phrases != null) {
+            Map<String, Object> ph = new LinkedHashMap<>();
+            for (Map.Entry<String, List<String>> e : phrases.entrySet())
+                ph.put(e.getKey(), new ArrayList<>(e.getValue()));
+            root.put("phrases", ph);
+        }
+        if (quickPhrases != null) root.put("quickPhrases", new ArrayList<>(quickPhrases));
+        if (quickEmoji != null) root.put("quickEmoji", new ArrayList<>(quickEmoji));
+        if (decor != null) root.put("decor", new ArrayList<>(decor));
+        if (bigrams != null) {
+            Map<String, Object> bg = new LinkedHashMap<>();
+            for (Map.Entry<String, Integer> e : bigrams.entrySet())
+                bg.put(e.getKey(), e.getValue());
+            root.put("bigrams", bg);
+        }
+        return MiniJson.write(root);
+    }
+
+    public static final class Backup {
+        public final Map<String, Object> prefs = new LinkedHashMap<>();
+        public final Map<String, String> autoText = new LinkedHashMap<>();
+        public final List<String> customDict = new ArrayList<>();
+        public final List<String> smileys = new ArrayList<>();
+        public final List<String> domains = new ArrayList<>();
+        public final Map<String, Integer> learned = new LinkedHashMap<>();
+        public final Map<String, List<String>> phrases = new LinkedHashMap<>();
+        public final List<String> quickPhrases = new ArrayList<>();
+        public final List<String> quickEmoji = new ArrayList<>();
+        public final List<String> decor = new ArrayList<>();
+        public final Map<String, Integer> bigrams = new LinkedHashMap<>();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Backup backupFromJson(String json) {
+        Map<String, Object> root = MiniJson.parseObject(json);
+        Object app = root.get("app");
+        if (app != null && !"com.defha.keyboard".equals(app))
+            throw new IllegalArgumentException("هذا الملف ليس نسخة احتياطية من كيبوردي");
+        Backup b = new Backup();
+        Object prefs = root.get("prefs");
+        if (prefs instanceof Map) b.prefs.putAll((Map<String, Object>) prefs);
+        Object at = root.get("autoText");
+        if (at instanceof Map) {
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) at).entrySet())
+                if (e.getValue() != null) b.autoText.put(e.getKey(), String.valueOf(e.getValue()));
+        }
+        readStringList(root.get("customDict"), b.customDict);
+        readStringList(root.get("smileys"), b.smileys);
+        readStringList(root.get("domains"), b.domains);
+        Object learned = root.get("learned");
+        if (learned instanceof Map) {
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) learned).entrySet()) {
+                if (e.getValue() instanceof Number)
+                    b.learned.put(e.getKey(), ((Number) e.getValue()).intValue());
+            }
+        }
+        Object phrases = root.get("phrases");
+        if (phrases instanceof Map) {
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) phrases).entrySet()) {
+                List<String> list = new ArrayList<>();
+                readStringList(e.getValue(), list);
+                b.phrases.put(e.getKey(), list);
+            }
+        }
+        readStringList(root.get("quickPhrases"), b.quickPhrases);
+        readStringList(root.get("quickEmoji"), b.quickEmoji);
+        readStringList(root.get("decor"), b.decor);
+        Object bigrams = root.get("bigrams");
+        if (bigrams instanceof Map) {
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) bigrams).entrySet()) {
+                if (e.getValue() instanceof Number)
+                    b.bigrams.put(e.getKey(), ((Number) e.getValue()).intValue());
+            }
+        }
+        return b;
+    }
+
+    private static void readStringList(Object v, List<String> out) {
+        if (v instanceof List) {
+            for (Object o : (List<?>) v) if (o != null) out.add(String.valueOf(o));
+        }
+    }
+
+    /** Parse "word=count" lines used for learned-word storage. */
+    public static Map<String, Integer> parseLearned(String stored) {
+        Map<String, Integer> map = new HashMap<>();
+        if (stored == null || stored.length() == 0) return map;
+        for (String line : stored.split("\n")) {
+            int eq = line.lastIndexOf('=');
+            if (eq <= 0) continue;
+            try {
+                map.put(line.substring(0, eq), Integer.parseInt(line.substring(eq + 1).trim()));
+            } catch (NumberFormatException ignored) { }
+        }
+        return map;
+    }
+
+    public static String formatLearned(Map<String, Integer> learned, int maxEntries) {
+        List<Map.Entry<String, Integer>> entries = new ArrayList<>(learned.entrySet());
+        Collections.sort(entries, new Comparator<Map.Entry<String, Integer>>() {
+            @Override public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
+                return Integer.compare(b.getValue(), a.getValue());
+            }
+        });
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (Map.Entry<String, Integer> e : entries) {
+            if (count++ >= maxEntries) break;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+}

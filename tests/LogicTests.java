@@ -1,0 +1,280 @@
+package com.defha.keyboard;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** JVM tests for the pure typing logic. Run: tests/run-tests.sh */
+public final class LogicTests {
+    private static int passed = 0;
+    private static int failed = 0;
+
+    private static void check(String name, boolean condition) {
+        if (condition) passed++;
+        else { failed++; System.out.println("FAIL: " + name); }
+    }
+
+    private static void eq(String name, Object expected, Object actual) {
+        boolean ok = expected == null ? actual == null : expected.equals(actual);
+        if (!ok) System.out.println("  expected=" + expected + " actual=" + actual);
+        check(name, ok);
+    }
+
+    public static void main(String[] args) {
+        // current word extraction
+        eq("word arabic", "السلام", Logic.currentWord("قال السلام"));
+        eq("word english", "hello", Logic.currentWord("say hello"));
+        eq("word after punct", "", Logic.currentWord("hello. "));
+        eq("word empty", "", Logic.currentWord(""));
+        eq("word null", "", Logic.currentWord(null));
+
+        // normalization
+        eq("normalize hamza", "السلام", Logic.normalize("السَّلَام"));
+        eq("normalize teh", "مدرسه", Logic.normalize("مدرسة"));
+        eq("normalize case", "hello", Logic.normalize("HeLLo"));
+
+        // suggestions: prefix completion
+        List<String> ar = Logic.suggestions("السلا", true, null, null, 5);
+        check("arabic completion exists", ar.contains("السلام"));
+        List<String> en = Logic.suggestions("hel", false, null, null, 5);
+        check("english completion exists", en.contains("hello"));
+        check("suggestion limit", Logic.suggestions("ا", true, null, null, 3).size() <= 3);
+        check("no suggestion for empty", Logic.suggestions("", true, null, null, 5).isEmpty());
+
+        // learned words rank first
+        Map<String, Integer> learned = new HashMap<>();
+        learned.put("السلاام عليكم", 0); // not a prefix match target, sanity only
+        learned.put("السلامات", 9);
+        List<String> ranked = Logic.suggestions("السلا", true, learned, null, 5);
+        eq("learned ranks first", "السلامات", ranked.isEmpty() ? null : ranked.get(0));
+
+        // custom dictionary
+        List<String> custom = Arrays.asList("كيبوردي", "defha");
+        check("custom dict suggestion",
+                Logic.suggestions("كيبو", true, null, custom, 5).contains("كيبوردي"));
+        check("custom dict known", Logic.isKnownWord("defha", false, null, custom));
+
+        // corrections
+        eq("quick fix teh", "the", Logic.quickFix("teh"));
+        eq("correction teh", "the", Logic.correction("teh", false, null, null));
+        check("known word no correction", Logic.correction("hello", false, null, null) == null);
+        String corr = Logic.correction("helo", false, null, null);
+        check("edit-distance correction", "hello".equals(corr) || "help".equals(corr));
+        eq("case preserved", "Hello", Logic.matchCase("Helo", "hello"));
+        eq("caps preserved", "HELLO", Logic.matchCase("HELO", "hello"));
+
+        // edit distance
+        eq("distance same", 0, Logic.editDistance("abc", "abc", 2));
+        eq("distance one", 1, Logic.editDistance("abc", "abd", 2));
+        check("distance over max", Logic.editDistance("abc", "xyz", 1) > 1);
+
+        // AutoText
+        Map<String, String> shortcuts = new LinkedHashMap<>();
+        shortcuts.put("سس", "السلام عليكم ورحمة الله وبركاته");
+        shortcuts.put("brb", "be right back");
+        eq("autotext arabic", "السلام عليكم ورحمة الله وبركاته",
+                Logic.autoTextExpansion("سس", shortcuts));
+        eq("autotext case-insensitive", "be right back",
+                Logic.autoTextExpansion("BRB", shortcuts));
+        check("autotext miss", Logic.autoTextExpansion("xyz", shortcuts) == null);
+
+        // sentence helpers
+        check("capitalize at start", Logic.shouldCapitalize(""));
+        check("capitalize after period", Logic.shouldCapitalize("Hello. "));
+        check("no capitalize mid-word", !Logic.shouldCapitalize("Hello wo"));
+        check("no capitalize after comma", !Logic.shouldCapitalize("Hello, "));
+        check("double space period", Logic.isDoubleSpacePeriod("hello "));
+        check("double space not after period", !Logic.isDoubleSpacePeriod("hello. "));
+        check("double space not at start", !Logic.isDoubleSpacePeriod(" "));
+        check("auto space after comma", Logic.needsAutoSpace("hello,", "w"));
+        check("auto space arabic", Logic.needsAutoSpace("مرحبا،", "ك"));
+        check("no auto space after letter", !Logic.needsAutoSpace("hello", "w"));
+        check("no auto space before digit", !Logic.needsAutoSpace("hello.", "5"));
+
+        // learned storage round-trip
+        Map<String, Integer> lw = new HashMap<>();
+        lw.put("مرحبا", 3);
+        lw.put("hello", 7);
+        Map<String, Integer> parsed = Logic.parseLearned(Logic.formatLearned(lw, 600));
+        eq("learned roundtrip ar", 3, parsed.get("مرحبا"));
+        eq("learned roundtrip en", 7, parsed.get("hello"));
+        check("learned cap", Logic.parseLearned(Logic.formatLearned(lw, 1)).size() == 1);
+
+        // MiniJson round-trip incl. Arabic, escapes, nesting
+        Map<String, Object> doc = new LinkedHashMap<>();
+        doc.put("name", "كيبوردي \"v1\"\nسطر");
+        doc.put("count", 42L);
+        doc.put("on", Boolean.TRUE);
+        doc.put("list", Arrays.asList("أ", "ب", 3L));
+        Map<String, Object> back = MiniJson.parseObject(MiniJson.write(doc));
+        eq("json string", doc.get("name"), back.get("name"));
+        eq("json number", 42L, back.get("count"));
+        eq("json bool", Boolean.TRUE, back.get("on"));
+        check("json list", ((List<?>) back.get("list")).size() == 3);
+        boolean threw = false;
+        try { MiniJson.parse("{bad json"); } catch (Exception e) { threw = true; }
+        check("json rejects garbage", threw);
+
+        // backup round-trip
+        Map<String, Object> prefs = new LinkedHashMap<>();
+        prefs.put("theme", "night");
+        prefs.put("key_height", 115L);
+        prefs.put("vibrate", Boolean.FALSE);
+        String json = Logic.backupToJson(prefs, shortcuts, custom,
+                Arrays.asList("😀", ":-)"), Arrays.asList(".com", "@gmail.com"), lw);
+        Logic.Backup restored = Logic.backupFromJson(json);
+        eq("backup pref string", "night", restored.prefs.get("theme"));
+        eq("backup pref number", 115L, restored.prefs.get("key_height"));
+        eq("backup pref bool", Boolean.FALSE, restored.prefs.get("vibrate"));
+        eq("backup autotext", "be right back", restored.autoText.get("brb"));
+        check("backup dict", restored.customDict.contains("كيبوردي"));
+        check("backup smileys", restored.smileys.contains("😀"));
+        check("backup domains", restored.domains.contains("@gmail.com"));
+        eq("backup learned", 7, restored.learned.get("hello"));
+        boolean rejected = false;
+        try { Logic.backupFromJson("{\"app\":\"other.app\"}"); }
+        catch (Exception e) { rejected = true; }
+        check("backup rejects foreign file", rejected);
+
+        // dictionaries are populated
+        check("arabic dict size", Dict.ARABIC.length > 300);
+        check("english dict size", Dict.ENGLISH.length > 300);
+        check("default smileys grid", Dict.DEFAULT_SMILEYS.length >= 44);
+        check("emoji categories", Dict.EMOJI.length == Dict.EMOJI_CATEGORIES.length);
+
+
+        // ---- v2.0: phone layout 10/10/9 ----
+        Layouts.Layout arLayout = Layouts.arabic(false, false, false, false, "↵", "كيبوردي");
+        eq("arLayout rows", 4, arLayout.rows.size());
+        eq("arLayout row1 count", 10, arLayout.rows.get(0).keys.size());
+        eq("arLayout row2 count", 10, arLayout.rows.get(1).keys.size());
+        // third row: diacritics key + 9 letters + delete
+        eq("arLayout row3 count", 11, arLayout.rows.get(2).keys.size());
+        eq("arLayout row1 order", "ضصقفغعهخحج", rowLabels(arLayout, 0));
+        eq("arLayout row2 order", "شسيبلاتنمك", rowLabels(arLayout, 1));
+        StringBuilder row3 = new StringBuilder();
+        for (int i = 1; i <= 9; i++) row3.append(arLayout.rows.get(2).keys.get(i).label);
+        eq("arLayout row3 letters", "ظطذدزروةث", row3.toString());
+        check("arLayout delete last", arLayout.rows.get(2).keys.get(10).action == Layouts.A_DELETE);
+        check("arLayout diacritics key first",
+                arLayout.rows.get(2).keys.get(0).action == Layouts.A_SHIFT);
+        // long-press alternates for missing letters and digits
+        check("alef alternates", hasAlt(arLayout, "ا", "أ") && hasAlt(arLayout, "ا", "إ")
+                && hasAlt(arLayout, "ا", "آ") && hasAlt(arLayout, "ا", "ٱ"));
+        check("yeh alternates", hasAlt(arLayout, "ي", "ئ") && hasAlt(arLayout, "ي", "ى"));
+        check("waw alternate", hasAlt(arLayout, "و", "ؤ"));
+        check("teh alternate", hasAlt(arLayout, "ة", "ه"));
+        check("heh alternate", hasAlt(arLayout, "ه", "ة"));
+        check("lam alternates", hasAlt(arLayout, "ل", "لا") && hasAlt(arLayout, "ل", "لآ"));
+        check("foreign letters", hasAlt(arLayout, "ف", "ڤ") && hasAlt(arLayout, "ب", "پ")
+                && hasAlt(arLayout, "ك", "گ") && hasAlt(arLayout, "ج", "چ") && hasAlt(arLayout, "ق", "ڨ"));
+        check("top row digit hints", "١".equals(findKey(arLayout, "ض").hint)
+                && "٠".equals(findKey(arLayout, "ج").hint));
+        check("top row digit alternate", hasAlt(arLayout, "ض", "١") && hasAlt(arLayout, "ج", "٠"));
+        // space carries the signature and is the widest bottom key
+        Layouts.Key space = null;
+        for (Layouts.Key k : arLayout.rows.get(3).keys)
+            if (k.action == Layouts.A_SPACE) space = k;
+        check("space label", space != null && "كيبوردي".equals(space.label));
+        check("space wide", space != null && space.weight >= 4f);
+        // 101 option keeps the computer arrangement
+        Layouts.Layout ar101 = Layouts.arabic(true, false, false, false, "↵", "");
+        eq("101 row1 count", 12, ar101.rows.get(0).keys.size());
+        eq("101 row2 count", 11, ar101.rows.get(1).keys.size());
+        // english 10/9/7+shift/delete
+        Layouts.Layout enLayout = Layouts.english(false, false, false, false, "↵", "كيبوردي");
+        eq("enLayout row1", "qwertyuiop", rowLabels(enLayout, 0));
+        eq("enLayout row2 count", 9, enLayout.rows.get(1).keys.size());
+        eq("enLayout row3 count", 9, enLayout.rows.get(2).keys.size());
+        // extra quick row
+        Layouts.Row extra = Layouts.extraRow(
+                Arrays.asList("السلام عليكم 🌿", "😂", "ـ✦ـ"), 0.82f);
+        eq("extra row keys", 3, extra.keys.size());
+        check("extra phrase wider", extra.keys.get(0).weight > extra.keys.get(1).weight);
+
+        // ---- v2.0: decoration ----
+        check("tatweel connects", Decorate.transform("سلام", 0).contains("ـ"));
+        check("tatweel skips alef", !Decorate.transform("باب", 0).startsWith("باـ"));
+        check("frame style", Decorate.transform("مرحبا", 3).startsWith("✦"));
+        check("spaced style", Decorate.transform("سلام", 2).contains(" "));
+        check("bold latin", Decorate.transform("Ab1", 8).codePointAt(0) == 0x1D5D4);
+        check("circled latin", Decorate.transform("a", 13).codePointAt(0) == 0x24D0);
+        check("fullwidth latin", Decorate.transform("A", 14).codePointAt(0) == 0xFF21);
+        check("small caps", Decorate.transform("abc", 15).length() == 3);
+        check("arabic styles offered", Decorate.stylesFor("سلام").contains(0));
+        check("latin styles offered", Decorate.stylesFor("hello").contains(8));
+        check("no latin styles for arabic", !Decorate.stylesFor("سلام").contains(8));
+        check("empty text no styles", Decorate.stylesFor("  ").isEmpty());
+
+        // ---- v2.0: bigram next-word ----
+        Map<String, Integer> bigrams = new HashMap<>();
+        Logic.learnBigram(bigrams, "السلام", "عليكم");
+        Logic.learnBigram(bigrams, "السلام", "عليكم");
+        Logic.learnBigram(bigrams, "السلام", "ورحمة");
+        eq("bigram best next", "عليكم", Logic.nextWords("السلام", bigrams, 5).get(0));
+        eq("bigram previous word", "قال", Logic.previousWord("قال السلام", "السلام"));
+        Map<String, Integer> bigramBack =
+                Logic.parseBigrams(Logic.formatBigrams(bigrams, 800));
+        eq("bigram roundtrip", "عليكم", Logic.nextWords("السلام", bigramBack, 5).get(0));
+        check("bigram unknown prev", Logic.nextWords("مجهول", bigrams, 5).isEmpty());
+
+        // ---- v2.0: clipboard history ----
+        List<String> hist = Logic.clipHistoryAdd(null, "أول", 3);
+        hist = Logic.clipHistoryAdd(hist, "ثاني", 3);
+        hist = Logic.clipHistoryAdd(hist, "أول", 3);
+        eq("clip dedupe front", "أول", hist.get(0));
+        eq("clip dedupe size", 2, hist.size());
+        hist = Logic.clipHistoryAdd(hist, "ثالث", 3);
+        hist = Logic.clipHistoryAdd(hist, "رابع", 3);
+        eq("clip cap", 3, hist.size());
+        eq("clip newest first", "رابع", hist.get(0));
+
+        // ---- v2.0: gestures + backup v2 ----
+        check("gesture names expanded", Logic.GESTURE_NAMES.length >= 13);
+        Map<String, List<String>> phrases = new LinkedHashMap<>();
+        phrases.put("سلام وترحيب", Arrays.asList("أهلًا وسهلًا بكم 🌿"));
+        String json2 = Logic.backupToJson(prefs, shortcuts, custom,
+                Arrays.asList("😀"), Arrays.asList(".com"), lw, phrases,
+                Arrays.asList("صباح النور ☀️"), Arrays.asList("😂"),
+                Arrays.asList("ـ✦ـ"), bigrams);
+        Logic.Backup restored2 = Logic.backupFromJson(json2);
+        check("backup phrases", restored2.phrases.get("سلام وترحيب")
+                .contains("أهلًا وسهلًا بكم 🌿"));
+        check("backup quick phrases", restored2.quickPhrases.contains("صباح النور ☀️"));
+        check("backup decor", restored2.decor.contains("ـ✦ـ"));
+        check("backup bigrams", !restored2.bigrams.isEmpty());
+        // v1 backup still imports (missing v2 fields stay empty)
+        Logic.Backup restoredV1 = Logic.backupFromJson(json);
+        check("v1 backup compat", restoredV1.phrases.isEmpty()
+                && "night".equals(restoredV1.prefs.get("theme")));
+        check("default phrases exist", Dict.DEFAULT_PHRASES.length == 4
+                && Dict.DEFAULT_QUICK_PHRASES.length >= 8
+                && Dict.DEFAULT_DECOR.length >= 8);
+
+        System.out.println("Tests: " + passed + " passed, " + failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+
+    private static String rowLabels(Layouts.Layout layout, int row) {
+        StringBuilder sb = new StringBuilder();
+        for (Layouts.Key k : layout.rows.get(row).keys) sb.append(k.label);
+        return sb.toString();
+    }
+
+    private static Layouts.Key findKey(Layouts.Layout layout, String label) {
+        for (Layouts.Row row : layout.rows)
+            for (Layouts.Key k : row.keys)
+                if (label.equals(k.label)) return k;
+        return null;
+    }
+
+    private static boolean hasAlt(Layouts.Layout layout, String label, String alt) {
+        Layouts.Key k = findKey(layout, label);
+        if (k == null || k.alternates == null) return false;
+        for (String a : k.alternates) if (alt.equals(a)) return true;
+        return false;
+    }
+}

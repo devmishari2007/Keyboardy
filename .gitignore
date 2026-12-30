@@ -1,0 +1,9 @@
+build/
+*.apk
+*.aab
+*.zip
+*.p12
+*.keystore
+signing.properties
+local.properties
+.DS_Store
