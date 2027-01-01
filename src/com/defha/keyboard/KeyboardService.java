@@ -101,7 +101,8 @@ public final class KeyboardService extends InputMethodService
     private boolean selectMode = false;
     private int selStart = -1;
     private int selEnd = -1;
-    private int emojiCategory = 0;
+    private int emojiCategory = 1; // 0 recent, 1..N categories, N+1 text faces
+    private String emojiKeyword = null; // Arabic keyword chip filter
     private String settingsPage = null;   // null = settings tile grid
     private int clipTab = 0;              // 0 history,1 used,2 decorated,3 favourites
     private String clipMenuItem = null;   // item with its action row open
@@ -114,6 +115,11 @@ public final class KeyboardService extends InputMethodService
     private boolean pendingShiftOff = false;
     private String prevWord = "";
     private List<String> currentSuggestions = new java.util.ArrayList<>();
+    private List<Integer> currentSuggestionActions = new java.util.ArrayList<>();
+    // v4.3: suggestion slots are created once and reused every keystroke
+    // (no view allocation in the typing path = smoother strip)
+    private final Button[] stripSlots = new Button[3];
+    private final View[] stripDividers = new View[2];
     private int deleteStreak = 0;
     private long lastDeleteAt = 0;
     // decorate-last-word cycle state
@@ -141,6 +147,7 @@ public final class KeyboardService extends InputMethodService
                     if (Prefs.DATA_LEARNED.equals(key)) { learnedCache = null; return; }
                     if (Prefs.DATA_BIGRAM.equals(key)) { bigramCache = null; return; }
                     if (Prefs.DATA_CLIP.equals(key)) { clipCache = null; return; }
+                    if (Prefs.DATA_RECENT_EMOJI.equals(key)) return;
                     if (Prefs.LANGUAGE.equals(key)
                             || Prefs.EXTRA_ROW_ACTIVE.equals(key)) return;
                     if (Prefs.DATA_AUTOTEXT.equals(key)) autoTextCache = null;
@@ -203,6 +210,26 @@ public final class KeyboardService extends InputMethodService
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        // v4.3 reference strip: gold circular emoji button on the edge,
+        // big gold suggestions with thin dividers, menu + mic at the end
+        emojiButton = new ImageButton(this);
+        emojiButton.setContentDescription("إيموجي");
+        emojiButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        emojiButton.setOnClickListener(v -> {
+            feedback();
+            mode = mode == MODE_EMOJI ? MODE_LETTERS : MODE_EMOJI;
+            refreshKeyboard();
+        });
+        LinearLayout.LayoutParams emojiLp = new LinearLayout.LayoutParams(
+                dp(38), dp(38));
+        emojiLp.setMargins(dp(6), dp(4), dp(2), dp(4));
+        emojiLp.gravity = Gravity.CENTER_VERTICAL;
+        topBar.addView(emojiButton, emojiLp);
+        stripRow = new LinearLayout(this);
+        stripRow.setOrientation(LinearLayout.HORIZONTAL);
+        stripRow.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.addView(stripRow, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
         menuButton = new ImageButton(this);
         menuButton.setContentDescription("الإعدادات والأدوات");
         menuButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
@@ -217,24 +244,7 @@ public final class KeyboardService extends InputMethodService
             }
             refreshKeyboard();
         });
-        topBar.addView(menuButton, new LinearLayout.LayoutParams(dp(46),
-                LinearLayout.LayoutParams.MATCH_PARENT));
-        stripRow = new LinearLayout(this);
-        stripRow.setOrientation(LinearLayout.HORIZONTAL);
-        stripRow.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.addView(stripRow, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-        emojiButton = new ImageButton(this);
-        emojiButton.setContentDescription("إيموجي");
-        emojiButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        emojiButton.setBackgroundColor(Color.TRANSPARENT);
-        emojiButton.setOnClickListener(v -> {
-            feedback();
-            if (emojiCategory == 0) emojiCategory = 1;
-            mode = mode == MODE_EMOJI ? MODE_LETTERS : MODE_EMOJI;
-            refreshKeyboard();
-        });
-        topBar.addView(emojiButton, new LinearLayout.LayoutParams(dp(46),
+        topBar.addView(menuButton, new LinearLayout.LayoutParams(dp(44),
                 LinearLayout.LayoutParams.MATCH_PARENT));
         micButton = new ImageButton(this);
         micButton.setContentDescription("إدخال صوتي");
@@ -442,9 +452,16 @@ public final class KeyboardService extends InputMethodService
                 mode == MODE_SETTINGS ? theme.accent : theme.suggestText, dp(24)));
         emojiButton.setVisibility(prefs.topEmoji() ? View.VISIBLE : View.GONE);
         micButton.setVisibility(prefs.topMic() ? View.VISIBLE : View.GONE);
+        // gold disc with a dark smiley, like the reference strip
+        GradientDrawable disc = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#F2D492"), theme.accent,
+                        Color.parseColor("#B8860B")});
+        disc.setShape(GradientDrawable.OVAL);
+        emojiButton.setBackground(disc);
         emojiButton.setImageDrawable(icons.sized(
                 R.drawable.ic_ms_sentiment_satisfied,
-                mode == MODE_EMOJI ? theme.accent : theme.suggestText, dp(24)));
+                Color.parseColor("#2A1D05"), dp(26)));
         micButton.setImageDrawable(icons.sized(R.drawable.ic_ms_mic,
                 theme.suggestText, dp(24)));
 
@@ -709,7 +726,7 @@ public final class KeyboardService extends InputMethodService
             {T_SELECT_ALL, R.drawable.ic_ms_select_all, "تحديد الكل"},
             {T_COPY, R.drawable.ic_ms_content_copy, "نسخ"},
             {T_CUT, R.drawable.ic_ms_content_cut, "قص"},
-            {T_PASTE, R.drawable.ic_ms_content_paste, "لصق"},
+            {T_PASTE, R.drawable.ic_ms_library_add, "لصق"},
             {T_SELECT_MODE, R.drawable.ic_ms_edit_note, "وضع التحديد"},
             {T_LEFT, R.drawable.ic_ms_chevron_left, "مؤشر يسار"},
             {T_RIGHT, R.drawable.ic_ms_chevron_right, "مؤشر يمين"},
@@ -808,12 +825,17 @@ public final class KeyboardService extends InputMethodService
                 break;
             case T_COPY:
                 contextAction(android.R.id.copy);
+                flashButton(toolTiles.get(T_COPY), prefs.effectiveTheme());
+                Toast.makeText(this, "تم النسخ ✓", Toast.LENGTH_SHORT).show();
                 break;
             case T_CUT:
                 contextAction(android.R.id.cut);
+                flashButton(toolTiles.get(T_CUT), prefs.effectiveTheme());
+                Toast.makeText(this, "تم القص ✓", Toast.LENGTH_SHORT).show();
                 break;
             case T_PASTE:
                 pasteClipboard();
+                flashButton(toolTiles.get(T_PASTE), prefs.effectiveTheme());
                 updateToolStates();
                 break;
             case T_LEFT:
@@ -844,13 +866,14 @@ public final class KeyboardService extends InputMethodService
                 decorateLastWord();
                 break;
             case T_FACES:
-                // built-in faces/smileys panel (no online GIF: no internet)
-                emojiCategory = 0;
+                // text faces tab (no online GIF: no internet permission)
+                emojiCategory = Dict.EMOJI_CATEGORIES.length + 1;
+                emojiKeyword = null;
                 mode = MODE_EMOJI;
                 refreshKeyboard();
                 break;
             case T_EMOJI:
-                if (emojiCategory == 0) emojiCategory = 1;
+                emojiKeyword = null;
                 mode = MODE_EMOJI;
                 refreshKeyboard();
                 break;
@@ -929,94 +952,153 @@ public final class KeyboardService extends InputMethodService
         stripHandler.postDelayed(stripRunnable, 25);
     }
 
-    /** The single top bar's centre: exactly three suggestion slots,
-     *  like Gboard/Samsung. The typed word (gold, bold) plus the best
-     *  completions, or next-word predictions after a space. */
+    /** The single top bar's centre (v4.3, reference screenshot): three
+     *  big gold suggestions with thin vertical dividers and no boxes,
+     *  strongest first and boldest. Arabic reads right-to-left.
+     *  A finished trigger word («السلام») offers its phrase completion
+     *  («عليكم ورحمة الله وبركاته») which appends in one tap; a partial
+     *  word completes/replaces; after a space the next phrase/word is
+     *  predicted. Slots are pooled views, updated in place. */
     private void refreshStrip() {
         if (stripRow == null || refreshingStrip) return;
         refreshingStrip = true;
         try {
             Prefs.Theme theme = prefs.effectiveTheme();
-            stripRow.removeAllViews();
+            ensureStripSlots(theme);
             currentSuggestions = new java.util.ArrayList<>();
 
-            if (prefs.suggestStripDp() == 0) return; // suggestions off
+            if (prefs.suggestStripDp() == 0) { // suggestions off
+                hideStripSlots();
+                return;
+            }
             if (passwordField || mode == MODE_NUMERIC || mode == MODE_NUMPAD) {
-                addStripSlot(passwordField ? "وضع كلمة المرور"
+                stripRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                setStripSlot(0, passwordField ? "وضع كلمة المرور"
                                 : mode == MODE_NUMPAD ? "لوحة الأرقام" : "كيبوردي",
                         theme.hint, false, null);
+                hideStripSlotsFrom(1);
                 return;
             }
 
-            String before = textBefore(80);
+            String before = textBefore(120);
             String word = Logic.currentWord(before);
-            List<String> suggestions;
-            boolean replaceWord = word.length() > 0;
-            if (replaceWord) {
+            // labels + actions: 0 append phrase, 1 replace word, 2 insert
+            List<String> labels = new java.util.ArrayList<>();
+            List<Integer> actions = new java.util.ArrayList<>();
+            if (word.length() > 0) {
                 boolean wordArabic = Logic.isArabic(word);
-                suggestions = Logic.suggestions(word, wordArabic, learned(),
-                        customDict(), prefs.suggestCount());
+                // finished trigger -> phrase completion appends after it
+                for (String hit : Logic.phraseCompletions(before, 2))
+                    addStripCandidate(labels, actions, hit, 0);
+                // partial trigger -> whole phrase replaces the partial
+                for (String hit : Logic.phrasePrefixCompletions(word, 2))
+                    addStripCandidate(labels, actions, hit, 1);
+                for (String hit : Logic.suggestions(word, wordArabic,
+                        learned(), customDict(), prefs.suggestCount()))
+                    addStripCandidate(labels, actions, hit, 1);
+                if (labels.isEmpty()) addStripCandidate(labels, actions, word, 2);
             } else if (emailField) {
-                suggestions = prefs.domains();
-            } else if (prefs.bigramOn() && prevWord.length() > 0
-                    && before.endsWith(" ")) {
-                suggestions = Logic.nextWords(prevWord, bigrams(),
-                        prefs.suggestCount());
-                if (suggestions.isEmpty()) suggestions = recentLearned();
+                for (String hit : prefs.domains())
+                    addStripCandidate(labels, actions, hit, 2);
             } else {
-                suggestions = recentLearned();
+                List<String> hints = prefs.bigramOn()
+                        ? Logic.nextHints(before, bigrams(), 5)
+                        : Logic.nextHints(before, null, 5);
+                for (String hit : hints)
+                    addStripCandidate(labels, actions, hit, 2);
+                if (labels.isEmpty())
+                    for (String hit : recentLearned())
+                        addStripCandidate(labels, actions, hit, 2);
             }
-            currentSuggestions = new java.util.ArrayList<>(suggestions);
-
-            int slots = 0;
-            if (replaceWord) {
-                addStripSlot(word, theme.accent, true,
-                        v -> applySuggestion(word, false));
-                slots++;
+            currentSuggestions = new java.util.ArrayList<>(labels);
+            currentSuggestionActions = new java.util.ArrayList<>(actions);
+            boolean rtl = labels.isEmpty() || Logic.isArabic(labels.get(0));
+            stripRow.setLayoutDirection(rtl
+                    ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            int shown = Math.min(3, labels.size());
+            for (int i = 0; i < shown; i++) {
+                final String value = labels.get(i);
+                final int action = actions.get(i);
+                // strongest (first) is bold gold and a touch larger
+                setStripSlot(i, value,
+                        i == 0 ? theme.accent : theme.suggestText, i == 0,
+                        v -> applyStripSuggestion(value, action));
             }
-            for (String sug : suggestions) {
-                if (slots >= 3) break;
-                final String value = sug;
-                if (slots > 0) addStripDivider(theme);
-                addStripSlot(value, theme.suggestText, false,
-                        v -> applySuggestion(value, replaceWord));
-                slots++;
+            if (shown == 0) {
+                setStripSlot(0, "كيبوردي", theme.hint, false, null);
+                shown = 1;
             }
-            if (slots == 0) {
-                addStripSlot("كيبوردي", theme.hint, false, null);
-            }
+            hideStripSlotsFrom(shown);
         } finally {
             refreshingStrip = false;
         }
     }
 
-    private void addStripSlot(String label, int color, boolean bold,
-                              View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setTextColor(color);
-        b.setTextSize(16);
-        if (bold) b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackgroundColor(Color.TRANSPARENT);
-        b.setAllCaps(false);
-        b.setSingleLine(true);
-        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setPadding(dp(4), 0, dp(4), 0);
-        if (click != null) b.setOnClickListener(click);
-        stripRow.addView(b, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+    private void addStripCandidate(List<String> labels, List<Integer> actions,
+                                   String label, int action) {
+        if (label == null || label.length() == 0 || labels.size() >= 5) return;
+        String norm = Logic.normalize(label);
+        for (String existing : labels)
+            if (Logic.normalize(existing).equals(norm)) return;
+        labels.add(label);
+        actions.add(action);
     }
 
-    private void addStripDivider(Prefs.Theme theme) {
-        View divider = new View(this);
-        divider.setBackgroundColor(theme.hint);
-        divider.setAlpha(0.4f);
+    /** Creates the three pooled slots + dividers once. */
+    private void ensureStripSlots(Prefs.Theme theme) {
+        if (stripSlots[0] != null) return;
+        stripRow.removeAllViews();
+        for (int i = 0; i < 3; i++) {
+            if (i > 0) {
+                View divider = new View(this);
+                divider.setBackgroundColor(theme.hint);
+                divider.setAlpha(0.45f);
+                LinearLayout.LayoutParams dlp =
+                        new LinearLayout.LayoutParams(dp(1), dp(26));
+                dlp.gravity = Gravity.CENTER_VERTICAL;
+                stripRow.addView(divider, dlp);
+                stripDividers[i - 1] = divider;
+            }
+            Button b = new Button(this);
+            b.setBackgroundColor(Color.TRANSPARENT);
+            b.setAllCaps(false);
+            b.setSingleLine(true);
+            b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setPadding(dp(6), 0, dp(6), 0);
+            stripRow.addView(b, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+            stripSlots[i] = b;
+        }
+    }
+
+    private void setStripSlot(int i, String label, int color, boolean strong,
+                              View.OnClickListener click) {
+        Button b = stripSlots[i];
+        b.setVisibility(View.VISIBLE);
+        b.setText(label);
+        b.setTextColor(color);
+        b.setTextSize(strong ? 19 : 17);
+        b.setTypeface(strong ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        // slot width follows label length so a full phrase completion
+        // («عليكم ورحمة الله وبركاته») fits instead of ellipsizing
         LinearLayout.LayoutParams lp =
-                new LinearLayout.LayoutParams(dp(1), dp(24));
-        lp.gravity = Gravity.CENTER_VERTICAL;
-        stripRow.addView(divider, lp);
+                (LinearLayout.LayoutParams) b.getLayoutParams();
+        lp.weight = Math.max(4f, Math.min(20f, label.length()));
+        b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        if (i > 0) stripDividers[i - 1].setVisibility(View.VISIBLE);
+    }
+
+    private void hideStripSlots() { hideStripSlotsFrom(0); }
+
+    private void hideStripSlotsFrom(int from) {
+        for (int i = from; i < 3; i++) {
+            if (stripSlots[i] != null) stripSlots[i].setVisibility(View.GONE);
+            if (i > 0 && stripDividers[i - 1] != null)
+                stripDividers[i - 1].setVisibility(View.GONE);
+        }
     }
 
     private List<String> recentLearned() {
@@ -1032,24 +1114,45 @@ public final class KeyboardService extends InputMethodService
         return out;
     }
 
-    private void applySuggestion(String suggestion, boolean replaceWord) {
+    /** Inserts a strip suggestion: action 0 appends a phrase after the
+     *  finished trigger word, 1 replaces the partial word, 2 inserts
+     *  the predicted next word/phrase. A trailing space follows, ready
+     *  for the next hint. */
+    private void applyStripSuggestion(String suggestion, int action) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         feedback();
+        String before = textBefore(120);
+        List<String> words = Logic.tokens(before);
+        String prev = words.isEmpty() ? "" : words.get(words.size() - 1);
         ic.beginBatchEdit();
-        if (replaceWord) {
-            String word = Logic.currentWord(textBefore(80));
+        if (action == 1) {
+            String word = Logic.currentWord(before);
             if (word.length() > 0) ic.deleteSurroundingText(word.length(), 0);
+            ic.commitText(suggestion, 1);
+        } else if (action == 0) {
+            if (!before.endsWith(" ")) ic.commitText(" ", 1);
+            ic.commitText(suggestion, 1);
+        } else {
+            ic.commitText(suggestion, 1);
         }
-        ic.commitText(suggestion, 1);
         if (!suggestion.startsWith(".") && !suggestion.startsWith("@"))
             ic.commitText(" ", 1);
         ic.endBatchEdit();
-        if (prefs.learnWords() && !passwordField) {
-            learnWordCached(suggestion.trim());
-            learnPairCached(prevWord, suggestion.trim());
+        // learn locally: last word of a phrase becomes the new context
+        List<String> inserted = Logic.tokens(suggestion);
+        if (!inserted.isEmpty()) {
+            String first = inserted.get(0);
+            String last = inserted.get(inserted.size() - 1);
+            if (prefs.learnWords() && !passwordField) {
+                for (String w : inserted) learnWordCached(w);
+                if (action == 0 || action == 2)
+                    learnPairCached(prev, first);
+                for (int i = 0; i + 1 < inserted.size(); i++)
+                    learnPairCached(inserted.get(i), inserted.get(i + 1));
+            }
+            prevWord = last;
         }
-        prevWord = suggestion.trim();
         if (prefs.autoSubmitSearch() && searchField
                 && enterAction == EditorInfo.IME_ACTION_SEARCH) {
             ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH);
@@ -1059,35 +1162,86 @@ public final class KeyboardService extends InputMethodService
 
     // ---------- emoji panel ----------
 
+    /** v4.3 emoji panel: recent tab first, then faces / hearts /
+     *  hands / nature / food / activities / travel / objects /
+     *  symbols / flags, then text faces. Arabic keyword chips filter
+     *  by meaning (حب، ضحك، نار…). One tap inserts and remembers the
+     *  emoji in recents; the panel stays open, back returns to letters.
+     *  All system emoji — no online GIF (the app has no INTERNET). */
     private void buildEmojiPanel(Prefs.Theme theme) {
         emojiPanel.removeAllViews();
         emojiPanel.setBackgroundColor(theme.bg);
+        int textFacesTab = Dict.EMOJI_CATEGORIES.length + 1;
+        if (emojiCategory < 0 || emojiCategory > textFacesTab)
+            emojiCategory = 1;
 
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
         tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = new String[Dict.EMOJI_CATEGORIES.length + 1];
-        names[0] = "سمايلاتي";
-        System.arraycopy(Dict.EMOJI_CATEGORIES, 0, names, 1, Dict.EMOJI_CATEGORIES.length);
+        String[] names = new String[Dict.EMOJI_CATEGORIES.length + 2];
+        names[0] = "الأخيرة";
+        System.arraycopy(Dict.EMOJI_CATEGORIES, 0, names, 1,
+                Dict.EMOJI_CATEGORIES.length);
+        names[textFacesTab] = "وجوه نصية";
         for (int i = 0; i < names.length; i++) {
+            boolean active = emojiKeyword == null && i == emojiCategory;
             Button tab = stripButton(names[i],
-                    i == emojiCategory ? theme.accent : theme.suggestText, i == emojiCategory);
+                    active ? theme.accent : theme.suggestText, active);
             final int idx = i;
-            tab.setOnClickListener(v -> { emojiCategory = idx; refreshKeyboard(); });
+            tab.setOnClickListener(v -> {
+                emojiCategory = idx;
+                emojiKeyword = null;
+                refreshKeyboard();
+            });
             tabs.addView(tab);
         }
         tabsScroll.addView(tabs);
         emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+
+        // Arabic keyword search chips
+        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(dp(6), 0, dp(6), 0);
+        for (String[] row : Dict.EMOJI_KEYWORDS) {
+            final String keyword = row[0];
+            boolean active = keyword.equals(emojiKeyword);
+            Button chip = stripButton("🔎 " + keyword,
+                    active ? theme.accent : theme.hint, active);
+            chip.setTextSize(13);
+            chip.setOnClickListener(v -> {
+                emojiKeyword = active ? null : keyword;
+                refreshKeyboard();
+            });
+            chips.addView(chip);
+        }
+        chipsScroll.addView(chips);
+        emojiPanel.addView(chipsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        List<String> items = emojiCategory == 0
-                ? prefs.smileys()
-                : java.util.Arrays.asList(Dict.EMOJI[emojiCategory - 1]);
-        int perRow = 8;
+        List<String> items;
+        if (emojiKeyword != null) {
+            items = Logic.emojiForKeyword(emojiKeyword);
+        } else if (emojiCategory == 0) {
+            items = prefs.recentEmoji();
+        } else if (emojiCategory == textFacesTab) {
+            items = new java.util.ArrayList<>(
+                    java.util.Arrays.asList(Dict.TEXT_FACES));
+            items.addAll(prefs.smileys());
+        } else {
+            items = java.util.Arrays.asList(Dict.EMOJI[emojiCategory - 1]);
+        }
+        boolean textFaces = emojiKeyword == null
+                && emojiCategory == textFacesTab;
+        int perRow = textFaces ? 4 : 8;
         for (int i = 0; i < items.size(); i += perRow) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1095,14 +1249,17 @@ public final class KeyboardService extends InputMethodService
                 final String item = items.get(j);
                 Button b = new Button(this);
                 b.setText(item);
-                b.setTextSize(item.length() > 3 ? 13 : 21);
+                b.setTextSize(textFaces || item.length() > 4 ? 14 : 22);
                 b.setTextColor(theme.text);
                 b.setBackgroundColor(Color.TRANSPARENT);
                 b.setAllCaps(false);
+                b.setMinHeight(dp(46));
                 b.setPadding(0, dp(6), 0, dp(6));
                 b.setOnClickListener(v -> {
                     feedback();
                     commitRaw(item);
+                    prefs.saveRecentEmoji(Logic.recentEmojiAdd(
+                            prefs.recentEmoji(), item, 32));
                 });
                 row.addView(b, new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1707,8 +1864,9 @@ public final class KeyboardService extends InputMethodService
             case Logic.G_PASTE: pasteClipboard(); break;
             case Logic.G_FIRST_SUGGESTION:
                 if (!currentSuggestions.isEmpty()) {
-                    String word = Logic.currentWord(textBefore(80));
-                    applySuggestion(currentSuggestions.get(0), word.length() > 0);
+                    int act = currentSuggestionActions.isEmpty()
+                            ? 2 : currentSuggestionActions.get(0);
+                    applyStripSuggestion(currentSuggestions.get(0), act);
                 }
                 break;
             case Logic.G_CAPS:
@@ -1806,6 +1964,34 @@ public final class KeyboardService extends InputMethodService
      *  settings tile is on, and inside the settings/clipboard/
      *  calculator panels. The clipboard button OPENS the clipboard
      *  panel and never pastes; only the paste button pastes. */
+    /** Material Symbols resource for an icon name from Logic. */
+    private int iconRes(String name) {
+        switch (name) {
+            case "cancel": return R.drawable.ic_ms_cancel;
+            case "select_all": return R.drawable.ic_ms_select_all;
+            case "content_copy": return R.drawable.ic_ms_content_copy;
+            case "content_cut": return R.drawable.ic_ms_content_cut;
+            case "chevron_left": return R.drawable.ic_ms_chevron_left;
+            case "chevron_right": return R.drawable.ic_ms_chevron_right;
+            case "library_add": return R.drawable.ic_ms_library_add;
+            case "assignment": return R.drawable.ic_ms_assignment;
+            case "edit_note": return R.drawable.ic_ms_edit_note;
+            default: return R.drawable.ic_ms_settings;
+        }
+    }
+
+    /** Brief gold flash so copy/cut/paste visibly confirm in one tap. */
+    private void flashButton(final View view, Prefs.Theme theme) {
+        if (view == null) return;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(theme.accent);
+        bg.setAlpha(90);
+        view.setBackground(bg);
+        final android.graphics.drawable.Drawable oldBg = view.getBackground();
+        view.postDelayed(() -> view.setBackground(oldBg), 320);
+    }
+
     private LinearLayout editBar(Prefs.Theme theme, boolean overLetters) {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1820,31 +2006,29 @@ public final class KeyboardService extends InputMethodService
         bg.setCornerRadius(dp(23));
         bg.setStroke(dp(1), theme.accent);
         bar.setBackground(bg);
-        Object[][] items = {
-            {R.drawable.ic_ms_close, overLetters ? "إخفاء شريط التحرير"
-                    : "رجوع للحروف"},
-            {R.drawable.ic_ms_select_all, "تحديد الكل"},
-            {R.drawable.ic_ms_content_copy, "نسخ"},
-            {R.drawable.ic_ms_content_cut, "قص"},
-            {R.drawable.ic_ms_chevron_left, "مؤشر يسار"},
-            {R.drawable.ic_ms_chevron_right, "مؤشر يمين"},
-            {R.drawable.ic_ms_content_paste, "لصق"},
-            {R.drawable.ic_ms_assignment, "الحافظة"},
-            {R.drawable.ic_ms_edit_note, "وضع التحديد"},
+        // v4.3 distinct icons (Logic.EDIT_BAR_ICONS): X-in-circle,
+        // dashed select, two squares copy, scissors, chevrons,
+        // squares-with-+ paste, board-with-list clipboard, pencil edit
+        String[] labels = {
+            overLetters ? "إخفاء شريط التحرير" : "رجوع للحروف",
+            "تحديد الكل", "نسخ", "قص", "مؤشر يسار", "مؤشر يمين",
+            "لصق", "الحافظة", "وضع التحديد"
         };
+        boolean hasClip = clipboardText() != null
+                && clipboardText().length() > 0;
         editBarButtons.clear();
-        for (int i = 0; i < items.length; i++) {
+        for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             ImageButton b = new ImageButton(this);
-            b.setImageDrawable(icons.sized((Integer) items[i][0],
+            b.setImageDrawable(icons.sized(iconRes(Logic.editBarIcon(idx)),
                     idx == 8 && selectMode ? theme.accent : theme.suggestText,
-                    dp(24)));
-            b.setContentDescription((String) items[i][1]);
+                    dp(26)));
+            b.setContentDescription(labels[i]);
             b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
             b.setBackgroundColor(Color.TRANSPARENT);
             b.setPadding(0, 0, 0, 0);
             boolean enabled = Logic.editBarEnabled(idx, hasSelection(),
-                    clipboardText() != null && clipboardText().length() > 0);
+                    hasClip);
             b.setEnabled(enabled);
             b.setAlpha(enabled ? 1f : 0.35f);
             b.setOnClickListener(v -> {
@@ -1864,9 +2048,15 @@ public final class KeyboardService extends InputMethodService
                         break;
                     case "copy":
                         contextAction(android.R.id.copy);
+                        flashButton(v, theme);
+                        Toast.makeText(this, "تم النسخ ✓",
+                                Toast.LENGTH_SHORT).show();
                         break;
                     case "cut":
                         contextAction(android.R.id.cut);
+                        flashButton(v, theme);
+                        Toast.makeText(this, "تم القص ✓",
+                                Toast.LENGTH_SHORT).show();
                         break;
                     case "left":
                         cursorMove(true);
@@ -1876,6 +2066,7 @@ public final class KeyboardService extends InputMethodService
                         break;
                     case "paste":
                         pasteClipboard();
+                        flashButton(v, theme);
                         break;
                     case "clipboard":
                         // opens the clipboard panel — never pastes
@@ -2455,6 +2646,15 @@ public final class KeyboardService extends InputMethodService
                         + "الحافظة ولا يلصق — اللصق بزر اللصق وحده.");
                 noteRow(body, theme, "• الحافظة محلية على جهازك فقط، "
                         + "وتتوقف في حقول كلمة المرور، والقفل يوقف حفظها.");
+                noteRow(body, theme, "• التلميحات تكمّل الجملة: اكتب "
+                        + "«السلام» فيظهر «عليكم ورحمة الله وبركاته» "
+                        + "بضغطة واحدة، وتتعلم من كتابتك على جهازك فقط.");
+                noteRow(body, theme, "• أيقونات شريط التحرير مميزة: "
+                        + "النسخ مربعان، واللصق مربعان عليهما +، "
+                        + "والحافظة لوح بقائمة يفتح اللوحة ولا يلصق.");
+                noteRow(body, theme, "• الإيموجي مصنفة مع الأخيرة "
+                        + "وبحث بكلمات عربية (حب/ضحك/نار)، وكلها داخل "
+                        + "الجهاز — لا GIF أونلاين بلا إنترنت.");
                 noteRow(body, theme, "• لا إنترنت في الكيبورد: الترجمة "
                         + "مشاركة نص لتطبيق تختاره، وGIF أونلاين غير موجود.");
                 noteRow(body, theme, "• الزخرفة: من تبويب «جمل مزخرفة» "

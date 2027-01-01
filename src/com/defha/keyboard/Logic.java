@@ -43,6 +43,52 @@ public final class Logic {
         return out;
     }
 
+    // v4.3: prefix index over the built-in dictionaries, built once.
+    // A suggestion query is one map lookup instead of a dictionary scan,
+    // so the strip answers in well under a millisecond per keystroke.
+    private static Map<String, List<Integer>> prefixArabic;
+    private static Map<String, List<Integer>> prefixEnglish;
+    private static Map<Character, List<Integer>> firstArabic;
+    private static Map<Character, List<Integer>> firstEnglish;
+    private static java.util.Set<String> knownArabic;
+    private static java.util.Set<String> knownEnglish;
+
+    private static Map<String, List<Integer>> prefixIndex(boolean arabic) {
+        if (arabic && prefixArabic != null) return prefixArabic;
+        if (!arabic && prefixEnglish != null) return prefixEnglish;
+        String[] ndict = normalizedDict(arabic);
+        Map<String, List<Integer>> index = new HashMap<>();
+        Map<Character, List<Integer>> first = new HashMap<>();
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (int i = 0; i < ndict.length; i++) {
+            String nw = ndict[i];
+            if (nw.length() == 0) continue;
+            known.add(nw);
+            List<Integer> byFirst = first.get(nw.charAt(0));
+            if (byFirst == null) { byFirst = new ArrayList<>(); first.put(nw.charAt(0), byFirst); }
+            byFirst.add(i);
+            for (int len = 1; len <= nw.length(); len++) {
+                String prefix = nw.substring(0, len);
+                List<Integer> hits = index.get(prefix);
+                if (hits == null) { hits = new ArrayList<>(); index.put(prefix, hits); }
+                if (hits.size() < 24) hits.add(i); // dictionary order = rank
+            }
+        }
+        if (arabic) { prefixArabic = index; firstArabic = first; knownArabic = known; }
+        else { prefixEnglish = index; firstEnglish = first; knownEnglish = known; }
+        return index;
+    }
+
+    private static char normalizeChar(char c) {
+        switch (c) {
+            case 'أ': case 'إ': case 'آ': case 'ٱ': return 'ا';
+            case 'ؤ': return 'و';
+            case 'ئ': case 'ى': return 'ي';
+            case 'ة': return 'ه';
+            default: return Character.toLowerCase(c);
+        }
+    }
+
     // ---------- word helpers ----------
 
     public static boolean isWordChar(char c) {
@@ -108,7 +154,8 @@ public final class Logic {
         if (learned != null) {
             for (Map.Entry<String, Integer> e : learned.entrySet()) {
                 String w = e.getKey();
-                if (w == null || w.equals(typed)) continue;
+                if (w == null || w.equals(typed) || w.length() == 0) continue;
+                if (normalizeChar(w.charAt(0)) != norm.charAt(0)) continue;
                 String nw = normalize(w);
                 if (nw.startsWith(norm) && nw.length() > norm.length()) {
                     double score = 0.0 - Math.min(0.9, e.getValue() * 0.05) + nw.length() * 0.001;
@@ -118,7 +165,8 @@ public final class Logic {
         }
         if (custom != null) {
             for (String w : custom) {
-                if (w == null || w.equals(typed)) continue;
+                if (w == null || w.equals(typed) || w.length() == 0) continue;
+                if (normalizeChar(w.charAt(0)) != norm.charAt(0)) continue;
                 String nw = normalize(w);
                 if (nw.startsWith(norm) && nw.length() > norm.length())
                     putMin(scored, w, 1.0 + nw.length() * 0.001);
@@ -126,16 +174,19 @@ public final class Logic {
         }
         String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
         String[] ndict = normalizedDict(arabic);
-        for (int i = 0; i < dict.length; i++) {
-            String w = dict[i];
-            if (w.equals(typed)) continue;
-            String nw = ndict[i];
-            if (nw.startsWith(norm) && nw.length() > norm.length())
-                putMin(scored, w, 2.0 + i * 0.0001 + nw.length() * 0.001);
+        List<Integer> hits = prefixIndex(arabic).get(norm);
+        if (hits != null) {
+            for (int i : hits) {
+                String w = dict[i];
+                if (w.equals(typed)) continue;
+                String nw = ndict[i];
+                if (nw.length() > norm.length())
+                    putMin(scored, w, 2.0 + i * 0.0001 + nw.length() * 0.001);
+            }
         }
         // corrections (only when the typed word is not itself a known word)
         if (!isKnownWord(typed, arabic, learned, custom) && norm.length() >= 3) {
-            addCorrections(scored, norm, dict, 3.0);
+            addDictCorrections(scored, norm, arabic, 3.0);
             if (custom != null) addCorrections(scored, norm, custom.toArray(new String[0]), 2.8);
             if (learned != null)
                 addCorrections(scored, norm, learned.keySet().toArray(new String[0]), 2.6);
@@ -157,6 +208,27 @@ public final class Logic {
     private static void putMin(Map<String, Double> map, String key, double score) {
         Double old = map.get(key);
         if (old == null || score < old) map.put(key, score);
+    }
+
+    /** Dictionary corrections from the first-letter index only. */
+    private static void addDictCorrections(Map<String, Double> scored,
+                                           String normTyped, boolean arabic,
+                                           double base) {
+        prefixIndex(arabic); // builds first-letter index too
+        Map<Character, List<Integer>> first = arabic ? firstArabic : firstEnglish;
+        List<Integer> candidates = first.get(normTyped.charAt(0));
+        if (candidates == null) return;
+        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] ndict = normalizedDict(arabic);
+        int maxDist = normTyped.length() <= 4 ? 1 : 2;
+        for (int i : candidates) {
+            String nw = ndict[i];
+            if (Math.abs(nw.length() - normTyped.length()) > maxDist) continue;
+            if (nw.equals(normTyped)) continue;
+            int d = editDistance(normTyped, nw, maxDist);
+            if (d <= maxDist)
+                putMin(scored, dict[i], base + d * 0.1 + nw.length() * 0.001);
+        }
     }
 
     private static void addCorrections(Map<String, Double> scored, String normTyped,
@@ -182,8 +254,8 @@ public final class Logic {
         if (custom != null) {
             for (String w : custom) if (normalize(w).equals(nw)) return true;
         }
-        for (String w : normalizedDict(arabic)) if (w.equals(nw)) return true;
-        return false;
+        prefixIndex(arabic);
+        return (arabic ? knownArabic : knownEnglish).contains(nw);
     }
 
     /** Best single correction for auto-correct on word finish, or null. */
@@ -199,7 +271,11 @@ public final class Logic {
         int bestDist = maxDist + 1;
         String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
         String[] ndict = normalizedDict(arabic);
-        for (int i = 0; i < dict.length; i++) {
+        prefixIndex(arabic);
+        List<Integer> candidates = (arabic ? firstArabic : firstEnglish)
+                .get(norm.charAt(0));
+        if (candidates == null) return null;
+        for (int i : candidates) {
             String w = dict[i];
             String nw = ndict[i];
             if (Math.abs(nw.length() - norm.length()) > maxDist || nw.equals(norm)) continue;
@@ -588,6 +664,223 @@ public final class Logic {
 
     /** Toggling the settings tile flips the saved state. */
     public static boolean toggleEditBar(boolean prefOn) { return !prefOn; }
+
+    // ---------- v4.3: sentence completion + distinct edit icons ----------
+
+    /** Edit-bar icon names (Material Symbols), same order as
+     *  EDIT_BAR_ACTIONS. Every meaning has its own unmistakable shape:
+     *  close = X in a circle, select = dashed rectangle, copy = two
+     *  overlapping squares, cut = scissors, paste = squares with a +
+     *  (library_add, like the reference), clipboard = board with a
+     *  list, edit = pencil on a board. Copy/paste/clipboard can no
+     *  longer be confused with each other. */
+    public static final String[] EDIT_BAR_ICONS = {
+        "cancel", "select_all", "content_copy", "content_cut",
+        "chevron_left", "chevron_right", "library_add", "assignment",
+        "edit_note"
+    };
+
+    public static String editBarIcon(int index) {
+        return index >= 0 && index < EDIT_BAR_ICONS.length
+                ? EDIT_BAR_ICONS[index] : "";
+    }
+
+    // phrase index: normalized trigger (1-3 words) -> completions, ranked
+    private static Map<String, List<String>> phraseIndex;
+    // collocation index: normalized word -> next words, ranked
+    private static Map<String, List<String>> collocationIndex;
+    // phrase-prefix index: typed prefix -> full phrase replacements
+    private static Map<String, List<String>> phrasePrefixIndex;
+
+    private static void buildPhraseIndexes() {
+        if (phraseIndex != null) return;
+        phraseIndex = new HashMap<>();
+        collocationIndex = new HashMap<>();
+        phrasePrefixIndex = new HashMap<>();
+        String[][][] allPhrases = {Dict.PHRASES_AR, Dict.PHRASES_EN};
+        for (String[][] phrases : allPhrases) {
+            for (String[] pair : phrases) {
+                String trigger = normalize(pair[0]);
+                List<String> list = phraseIndex.get(trigger);
+                if (list == null) { list = new ArrayList<>(); phraseIndex.put(trigger, list); }
+                if (!list.contains(pair[1])) list.add(pair[1]);
+                // collocations derived from the phrase itself
+                String[] tw = pair[0].split(" ");
+                String[] cw = pair[1].split(" ");
+                addCollocation(tw[tw.length - 1], cw[0]);
+                for (int i = 0; i + 1 < cw.length; i++)
+                    addCollocation(cw[i], cw[i + 1]);
+                // prefix of the trigger's first word -> whole phrase
+                String first = normalize(tw[0]);
+                String full = pair[0] + " " + pair[1];
+                for (int len = 3; len < first.length(); len++) {
+                    String prefix = first.substring(0, len);
+                    List<String> hits = phrasePrefixIndex.get(prefix);
+                    if (hits == null) {
+                        hits = new ArrayList<>();
+                        phrasePrefixIndex.put(prefix, hits);
+                    }
+                    if (hits.size() < 6 && !hits.contains(full)) hits.add(full);
+                }
+            }
+        }
+        String[][] allCollocations = {Dict.COLLOCATIONS_AR, Dict.COLLOCATIONS_EN};
+        // explicit collocations rank above phrase-derived ones: rebuild
+        // those words' lists with the explicit next word first
+        for (String[] collocations : allCollocations) {
+            for (int i = collocations.length - 1; i >= 0; i--) {
+                String[] pair = collocations[i].split(" ");
+                if (pair.length < 2) continue;
+                String key = normalize(pair[0]);
+                List<String> list = collocationIndex.get(key);
+                if (list == null) {
+                    list = new ArrayList<>();
+                    collocationIndex.put(key, list);
+                }
+                list.remove(pair[1]);
+                list.add(0, pair[1]);
+            }
+        }
+    }
+
+    private static void addCollocation(String word, String next) {
+        String key = normalize(word);
+        List<String> list = collocationIndex.get(key);
+        if (list == null) { list = new ArrayList<>(); collocationIndex.put(key, list); }
+        if (!list.contains(next) && list.size() < 8) list.add(next);
+    }
+
+    public static int phraseCount() {
+        return Dict.PHRASES_AR.length + Dict.PHRASES_EN.length;
+    }
+
+    public static int collocationCount() {
+        return Dict.COLLOCATIONS_AR.length + Dict.COLLOCATIONS_EN.length;
+    }
+
+    /** Word tokens of the text before the cursor, oldest first. */
+    public static List<String> tokens(String before) {
+        List<String> out = new ArrayList<>();
+        if (before == null) return out;
+        int i = 0;
+        while (i < before.length()) {
+            while (i < before.length() && !isWordChar(before.charAt(i))) i++;
+            int start = i;
+            while (i < before.length() && isWordChar(before.charAt(i))) i++;
+            if (i > start) out.add(before.substring(start, i));
+        }
+        return out;
+    }
+
+    /**
+     * Phrase completions for the words right before the cursor: the
+     * longest matching trigger (3, then 2, then 1 word) wins, so
+     * «السلام» offers «عليكم ورحمة الله وبركاته» and «إن شاء» offers
+     * «الله». One map lookup per trigger length — no scanning.
+     */
+    public static List<String> phraseCompletions(String before, int limit) {
+        List<String> out = new ArrayList<>();
+        if (limit <= 0) return out;
+        buildPhraseIndexes();
+        List<String> words = tokens(before);
+        for (int len = Math.min(3, words.size()); len >= 1; len--) {
+            StringBuilder key = new StringBuilder();
+            for (int i = words.size() - len; i < words.size(); i++) {
+                if (key.length() > 0) key.append(' ');
+                key.append(normalize(words.get(i)));
+            }
+            List<String> hits = phraseIndex.get(key.toString());
+            if (hits != null) {
+                for (String hit : hits) {
+                    if (out.size() >= limit) break;
+                    if (!out.contains(hit)) out.add(hit);
+                }
+                if (!out.isEmpty()) return out;
+            }
+        }
+        return out;
+    }
+
+    /** Whole-phrase replacements while typing a trigger's first word:
+     *  «السلا» -> «السلام عليكم ورحمة الله وبركاته». */
+    public static List<String> phrasePrefixCompletions(String typed, int limit) {
+        List<String> out = new ArrayList<>();
+        if (typed == null || limit <= 0) return out;
+        String norm = normalize(typed);
+        if (norm.length() < 3) return out;
+        buildPhraseIndexes();
+        List<String> hits = phrasePrefixIndex.get(norm);
+        if (hits != null) {
+            for (String hit : hits) {
+                if (out.size() >= limit) break;
+                out.add(matchCase(typed, hit));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Next-word / next-phrase hints after a space, best first:
+     * built-in phrase completion, then what the user actually types
+     * after this word (learned bigrams, local only), then common
+     * collocations. De-duplicated by normalized form.
+     */
+    public static List<String> nextHints(String before,
+                                         Map<String, Integer> bigrams,
+                                         int limit) {
+        List<String> out = new ArrayList<>();
+        if (limit <= 0) return out;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String hit : phraseCompletions(before, limit))
+            addHint(out, seen, hit, limit);
+        List<String> words = tokens(before);
+        if (!words.isEmpty()) {
+            String last = words.get(words.size() - 1);
+            for (String hit : nextWords(last, bigrams, limit))
+                addHint(out, seen, hit, limit);
+            buildPhraseIndexes();
+            List<String> collocations = collocationIndex.get(normalize(last));
+            if (collocations != null)
+                for (String hit : collocations) addHint(out, seen, hit, limit);
+        }
+        return out;
+    }
+
+    private static void addHint(List<String> out, java.util.Set<String> seen,
+                                String hit, int limit) {
+        if (out.size() >= limit || hit == null || hit.length() == 0) return;
+        if (seen.add(normalize(hit))) out.add(hit);
+    }
+
+    /** Recent-emoji list with {@code item} first, de-duplicated, capped. */
+    public static List<String> recentEmojiAdd(List<String> recent,
+                                              String item, int cap) {
+        List<String> out = new ArrayList<>();
+        if (item == null || item.length() == 0)
+            return recent == null ? out : new ArrayList<>(recent);
+        out.add(item);
+        if (recent != null) {
+            for (String e : recent) {
+                if (out.size() >= cap) break;
+                if (e != null && !e.equals(item)) out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Emoji for an Arabic keyword chip (حب/ضحك/نار…), or empty. */
+    public static List<String> emojiForKeyword(String keyword) {
+        List<String> out = new ArrayList<>();
+        if (keyword == null) return out;
+        String norm = normalize(keyword.trim());
+        for (String[] row : Dict.EMOJI_KEYWORDS) {
+            if (normalize(row[0]).equals(norm)) {
+                for (int i = 1; i < row.length; i++) out.add(row[i]);
+                return out;
+            }
+        }
+        return out;
+    }
 
     // ---------- backup format ----------
 

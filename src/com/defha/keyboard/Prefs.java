@@ -110,6 +110,8 @@ public final class Prefs {
     public static final String NUMPAD_ARABIC = "numpad_arabic"; // Arabic-Indic digits
     // v4.2: edit toolbar shown above the letters (settings tile toggle)
     public static final String EDIT_BAR_ON = "edit_bar_on";
+    // v4.3: recently used emoji (local only)
+    public static final String DATA_RECENT_EMOJI = "data_recent_emoji";
 
     public static final String[] GESTURE_NAMES = Logic.GESTURE_NAMES;
     public static final String[] AR_LAYOUT_NAMES = {
@@ -495,6 +497,15 @@ public final class Prefs {
         return stringList(DATA_CLIP_PINNED, new ArrayList<String>());
     }
     public void saveClipPinned(List<String> list) { saveStringList(DATA_CLIP_PINNED, list); }
+
+    /** Recently used emoji, most recent first (local only). */
+    public List<String> recentEmoji() {
+        return stringList(DATA_RECENT_EMOJI,
+                new ArrayList<>(Arrays.asList(Dict.DEFAULT_QUICK_EMOJI)));
+    }
+    public void saveRecentEmoji(List<String> list) {
+        saveStringList(DATA_RECENT_EMOJI, list);
+    }
 
     // ---------- backup ----------
 

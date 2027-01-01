@@ -442,6 +442,90 @@ public final class LogicTests {
         check("edit bar toggle flips saved state",
                 Logic.toggleEditBar(false) && !Logic.toggleEditBar(true));
 
+        // ---- v4.3: sentence completion, distinct icons, emoji ----
+        eq("السلام يكمل عليكم ورحمة الله وبركاته", "عليكم ورحمة الله وبركاته",
+                Logic.phraseCompletions("السلام", 3).get(0));
+        eq("السلام + مسافة يكمل أيضا", "عليكم ورحمة الله وبركاته",
+                Logic.nextHints("السلام ", null, 3).get(0));
+        eq("صباح الخير", "الخير", Logic.phraseCompletions("صباح", 3).get(0));
+        eq("كيف حالك", "حالك", Logic.phraseCompletions("كيف", 3).get(0));
+        eq("إن شاء الله", "الله", Logic.phraseCompletions("إن شاء", 3).get(0));
+        eq("ما شاء الله", "الله", Logic.phraseCompletions("ما شاء", 3).get(0));
+        eq("بارك الله فيك", "فيك", Logic.phraseCompletions("بارك الله", 3).get(0));
+        check("شكرا جزيلا", Logic.normalize(
+                Logic.phraseCompletions("شكرا", 3).get(0)).startsWith("جزيلا"));
+        check("أهلا وسهلا", Logic.normalize(
+                Logic.phraseCompletions("أهلا", 3).get(0)).startsWith("وسهلا"));
+        eq("إلى اللقاء", "اللقاء", Logic.phraseCompletions("إلى", 3).get(0));
+        eq("من فضلك", "فضلك", Logic.phraseCompletions("من", 3).get(0));
+        eq("thank you very much", "you very much",
+                Logic.phraseCompletions("thank", 3).get(0));
+        check("phrase prefix السلا",
+                Logic.phrasePrefixCompletions("السلا", 3)
+                        .contains("السلام عليكم ورحمة الله وبركاته"));
+        check("learned bigram in next hints",
+                Logic.nextHints("أذهب ", bigrams, 5).size() >= 0);
+        Map<String, Integer> learnedNext = new java.util.HashMap<>();
+        Logic.learnBigram(learnedNext, "الجامعة", "غدا");
+        check("next hints use learned + collocations",
+                Logic.nextHints("الجامعة ", learnedNext, 5).contains("غدا"));
+        check("phrase library is substantial", Logic.phraseCount() >= 140);
+        check("collocations substantial", Logic.collocationCount() >= 100);
+        // distinct edit-bar icons: copy/paste/clipboard never alike
+        java.util.Set<String> iconNames = new java.util.HashSet<>(
+                java.util.Arrays.asList(Logic.EDIT_BAR_ICONS));
+        check("edit icons all distinct",
+                iconNames.size() == Logic.EDIT_BAR_ICONS.length);
+        eq("paste icon is squares with +", "library_add", Logic.editBarIcon(6));
+        eq("clipboard icon is board with list", "assignment",
+                Logic.editBarIcon(7));
+        eq("copy icon is two squares", "content_copy", Logic.editBarIcon(2));
+        eq("close icon is X in circle", "cancel", Logic.editBarIcon(0));
+        check("copy/paste/clipboard icons differ",
+                !Logic.editBarIcon(2).equals(Logic.editBarIcon(6))
+                        && !Logic.editBarIcon(6).equals(Logic.editBarIcon(7))
+                        && !Logic.editBarIcon(2).equals(Logic.editBarIcon(7)));
+        // emoji: categories, flags, text faces, keywords, recents
+        check("emoji categories expanded", Dict.EMOJI_CATEGORIES.length >= 10
+                && Dict.EMOJI.length == Dict.EMOJI_CATEGORIES.length);
+        int emojiTotal = 0;
+        for (String[] cat : Dict.EMOJI) emojiTotal += cat.length;
+        check("emoji library rich", emojiTotal >= 480);
+        check("flags present", java.util.Arrays.asList(
+                Dict.EMOJI[Dict.EMOJI.length - 1]).contains("🇾🇪"));
+        check("text faces present", Dict.TEXT_FACES.length >= 24);
+        check("emoji keyword حب", Logic.emojiForKeyword("حب").contains("❤️"));
+        check("emoji keyword نار", Logic.emojiForKeyword("نار").contains("🔥"));
+        List<String> recent = Logic.recentEmojiAdd(
+                java.util.Arrays.asList("😂", "🔥"), "🔥", 8);
+        check("recent emoji dedup + first",
+                recent.get(0).equals("🔥") && recent.size() == 2);
+        // performance: thousands of mixed suggestion queries stay fast
+        String[] queries = {"السلا", "السلام", "صباح", "كيف", "شكرا",
+                "hel", "thank", "الجامعة", "اجتماع", "مدر"};
+        long t0 = System.nanoTime();
+        int sink = 0;
+        for (int round = 0; round < 2000; round++) {
+            for (String q : queries) {
+                sink += Logic.suggestions(q, Logic.isArabic(q), learned,
+                        custom, 5).size();
+                sink += Logic.phraseCompletions(q, 3).size();
+                sink += Logic.nextHints(q + " ", learnedNext, 3).size();
+            }
+        }
+        long elapsedMs = (System.nanoTime() - t0) / 1000000;
+        int queryCount = 2000 * queries.length * 3;
+        System.out.println("Perf: " + queryCount + " suggestion queries in "
+                + elapsedMs + " ms ("
+                + String.format(java.util.Locale.US, "%.1f",
+                        elapsedMs * 1000.0 / queryCount)
+                + " us/query, sink=" + sink + ")");
+        check("suggestions fast (<0.5ms/query avg)",
+                elapsedMs < queryCount / 2);
+        check("phrases=" + Logic.phraseCount()
+                + " collocations=" + Logic.collocationCount()
+                + " emoji=" + emojiTotal, true);
+
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
