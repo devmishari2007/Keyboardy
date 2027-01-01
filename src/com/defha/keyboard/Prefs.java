@@ -37,6 +37,7 @@ public final class Prefs {
     // v2.0 layout & sizing
     public static final String AR_LAYOUT = "ar_layout";         // 0 phone 10/10/9, 1 Arabic-101, 2 v3.0 11/11/10
     public static final String V3_MIGRATED = "v3_migrated";     // one-time v3.0 defaults
+    public static final String V4_MIGRATED = "v4_migrated";     // one-time v4.0 proportions
     public static final String ROW_HEIGHT_DP = "row_height_dp"; // 44..68
     public static final String GAP_H = "gap_h";                 // dp 0..10
     public static final String GAP_V = "gap_v";                 // dp 0..12
@@ -102,7 +103,7 @@ public final class Prefs {
     public static final String[] GESTURE_NAMES = Logic.GESTURE_NAMES;
     public static final String[] AR_LAYOUT_NAMES = {
         "جوال 10/10/9 (مثل Gboard وسامسونج)", "قياسي 101 (كمبيوتر)",
-        "فاخر 11/11/10 (الجديد v3.0)"
+        "فاخر 11/11/10"
     };
     public static final String[] SUGGEST_SIZE_NAMES = {
         "مخفي", "صغير", "متوسط", "كبير"
@@ -122,6 +123,25 @@ public final class Prefs {
     public Prefs(Context ctx) {
         sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         migrateV3();
+        migrateV4();
+    }
+
+    /** One-time v4.0 proportions on update: a real keyboard is one top
+     *  bar over tall keys, so letter rows go to 56dp, gaps to 4dp, the
+     *  suggestion bar to medium (46dp) and the optional quick row off.
+     *  Everything stays adjustable in settings afterwards; user data,
+     *  theme choice and every other setting are untouched. */
+    private void migrateV4() {
+        if (sp.getBoolean(V4_MIGRATED, false)) return;
+        sp.edit()
+                .putInt(ROW_HEIGHT_DP, 56)
+                .putInt(GAP_H, 4)
+                .putInt(GAP_V, 4)
+                .putInt(SUGGEST_SIZE, 2)
+                .putInt(EXTRA_ROW_ACTIVE, -1)
+                .putBoolean(EXTRA_ROWS_ALL, false)
+                .putBoolean(V4_MIGRATED, true)
+                .apply();
     }
 
     /** One-time v3.0 defaults on update: royal black/gold theme and the
@@ -181,9 +201,9 @@ public final class Prefs {
     // ---- v2.0 typed getters (with migration from v1.0 keys) ----
     public int arLayout() { return clamp(getInt(AR_LAYOUT, 2), 0, 2); }
     public int rowHeightDp() {
-        if (sp.contains(ROW_HEIGHT_DP)) return clamp(getInt(ROW_HEIGHT_DP, 54), 44, 68);
+        if (sp.contains(ROW_HEIGHT_DP)) return clamp(getInt(ROW_HEIGHT_DP, 56), 44, 68);
         // migrate v1.0 percent-of-54dp
-        return clamp(Math.round(54f * keyHeightPct() / 100f), 44, 68);
+        return clamp(Math.round(56f * keyHeightPct() / 100f), 44, 68);
     }
     public int gapHDp() {
         return clamp(sp.contains(GAP_H) ? getInt(GAP_H, 3) : gapDp(), 0, 10);
@@ -199,9 +219,9 @@ public final class Prefs {
     public int suggestStripDp() {
         switch (suggestSize()) {
             case 0: return 0;
-            case 1: return 36;
+            case 1: return 38;
             case 3: return 52;
-            default: return 44;
+            default: return 46;
         }
     }
     public int boardMode() { return clamp(getInt(BOARD_MODE, 0), 0, 2); }
@@ -239,10 +259,10 @@ public final class Prefs {
     private static int c(String hex) { return Color.parseColor(hex); }
 
     public static final Theme[] THEMES = {
-        // v3.1 eye-comfort pass: softer golds, same black/gold identity
-        new Theme("royal", "أسود ذهبي فاخر", c("#080706"), c("#14120E"), c("#1C1913"),
-                c("#EAD08A"), c("#B08D45"), c("#C79A3B"), c("#0B0A08"),
-                c("#EAD08A"), c("#3A2E18")),
+        // v4.0: richer gold again (v3.1 read washed-out), black/gold
+        new Theme("royal", "أسود ذهبي فاخر", c("#0A0906"), c("#171410"), c("#1E1A13"),
+                c("#F0D48C"), c("#C9A24E"), c("#D9A93F"), c("#0D0B08"),
+                c("#F0D48C"), c("#45351A")),
         new Theme("light", "فاتح", c("#ECEFF3"), c("#FFFFFF"), c("#D5DAE1"), c("#1C1E21"),
                 c("#8A919C"), c("#1F7AE0"), c("#ECEFF3"), c("#1C1E21"), c("#C9D6E8")),
         new Theme("night", "ليلي", c("#14161A"), c("#2A2E35"), c("#1E2126"), c("#F2F3F5"),

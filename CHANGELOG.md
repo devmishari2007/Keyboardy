@@ -1,5 +1,13 @@
 # سجل التغييرات / Changelog
 
+## v4.0
+- إعادة بناء الواجهة بتناسب الكيبوردات الحقيقية: شريط علوي واحد (~46dp) بقائمة أدوات وثلاث خانات اقتراحات وإيموجي وميكروفون، بدل شريطي أدوات + شريط اقتراحات.
+- Rebuilt to real-keyboard proportions: one top bar (~46dp) with a tools menu, three suggestion slots, emoji and microphone, replacing two toolbars plus a suggestion strip.
+- صفوف حروف ~56dp وصف سفلي ~54dp وحروف كبيرة عريضة؛ الارتفاع الكلي ~268dp. لوحة أدوات مؤقتة تحل محل المفاتيح (تحرير/حافظة/عبارات/زخرفة/تشكيل/وجوه/إعدادات) وزر رجوع للحروف.
+- Letter rows ~56dp, bottom row ~54dp, large bold letters; ~268dp total. A temporary tools panel replaces the keys (editing/clipboard/phrases/decoration/diacritics/faces/settings) with a back-to-letters button.
+- صف سفلي بسيط بمسافة واسعة جدًا وكرة لغة، بلا سهمي مؤشر؛ مفاتيح بتدرج لامع وظل وحد ذهبي أوضح، وفقاعة معاينة حرف أكبر.
+- Simple bottom row with a very wide space bar and globe key, no cursor arrows; glossy gradient keys with shadow and clearer gold borders, larger key-preview bubble.
+
 ## v3.1
 - أيقونات واجهة حقيقية مستوردة من مكتبة Material Symbols الرسمية من Google (الأسلوب المستدير، Apache-2.0) بدل الأشكال المرسومة بالكود: شريطا التحرير والأدوات والمفاتيح الخاصة وزر التوسيع وأزرار اللوحات.
 - Real interface icons imported from Google's Material Symbols library (rounded, Apache-2.0) replacing hand-drawn shapes: edit/tools toolbars, special keys, expand button and panel buttons.

@@ -279,18 +279,29 @@ public final class LogicTests {
                 && hasAlt(royal, "ك", "گ") && hasAlt(royal, "ف", "ڤ")
                 && hasAlt(royal, "ب", "پ") && hasAlt(royal, "ج", "چ")
                 && hasAlt(royal, "ي", "ئ"));
-        // v3 bottom row: @؟! 123 ، ‹ space › . enter(gold)
-        eq("royal bottom count", 8, royal.rows.get(3).keys.size());
+        // v4 bottom row: @؟! 123 globe ، space . enter(gold), no arrows
+        eq("royal bottom count", 7, royal.rows.get(3).keys.size());
         check("royal bottom sym gold", royal.rows.get(3).keys.get(0).gold
                 && royal.rows.get(3).keys.get(0).action == Layouts.A_SYMBOLS);
         check("royal bottom 123 gold", royal.rows.get(3).keys.get(1).gold
                 && royal.rows.get(3).keys.get(1).action == Layouts.A_SYMBOLS2);
-        check("royal bottom arrows", royal.rows.get(3).keys.get(3).action == Layouts.A_LEFT
-                && royal.rows.get(3).keys.get(5).action == Layouts.A_RIGHT);
+        check("royal bottom globe", royal.rows.get(3).keys.get(2).action
+                == Layouts.A_LANG);
+        boolean royalHasArrows = false;
+        for (Layouts.Key k : royal.rows.get(3).keys)
+            if (k.action == Layouts.A_LEFT || k.action == Layouts.A_RIGHT)
+                royalHasArrows = true;
+        check("royal bottom no cursor arrows", !royalHasArrows);
         Layouts.Key royalSpace = royal.rows.get(3).keys.get(4);
-        check("royal space wide labelled", royalSpace.action == Layouts.A_SPACE
-                && royalSpace.weight >= 3f && "كيبوردي".equals(royalSpace.label));
-        Layouts.Key royalEnter = royal.rows.get(3).keys.get(7);
+        check("royal space very wide labelled", royalSpace.action == Layouts.A_SPACE
+                && royalSpace.weight >= 4f && "كيبوردي".equals(royalSpace.label));
+        Layouts.Key royalEnter = royal.rows.get(3).keys.get(6);
+        // v4 proportions: 3 letter rows + 54/56 bottom row; with one
+        // 46dp top bar and 56dp rows the whole keyboard is 268dp
+        check("royal height factor", Math.abs(royal.totalHeightFactor()
+                - (3f + 54f / 56f)) < 0.001f);
+        check("v4 total height 268dp", Math.abs(46 + 56 * royal.totalHeightFactor()
+                - 268) < 0.01);
         check("royal enter gold", royalEnter.action == Layouts.A_ENTER && royalEnter.gold);
         // diacritics layer keeps v3 bottom row
         Layouts.Layout royalDia = Layouts.arabicRoyal(false, true, false, "↵", "");
@@ -302,7 +313,7 @@ public final class LogicTests {
         check("en shift gold", en3.rows.get(2).keys.get(0).gold
                 && en3.rows.get(2).keys.get(0).action == Layouts.A_SHIFT);
         check("en delete gold", en3.rows.get(2).keys.get(8).gold);
-        eq("en bottom count", 8, en3.rows.get(3).keys.size());
+        eq("en bottom count", 7, en3.rows.get(3).keys.size());
         check("en digit hints", "1".equals(en3.rows.get(0).keys.get(0).hint)
                 && "0".equals(en3.rows.get(0).keys.get(9).hint));
 

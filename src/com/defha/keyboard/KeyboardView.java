@@ -5,6 +5,9 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Handler;
@@ -126,7 +129,7 @@ public final class KeyboardView extends View {
     }
 
     private float rowHeightPx() {
-        float h = dp(prefs != null ? prefs.rowHeightDp() : 54);
+        float h = dp(prefs != null ? prefs.rowHeightDp() : 56);
         if (isLandscape() && prefs != null && prefs.landscapeShrink()) h *= 0.72f;
         float factor = layout != null ? layout.totalHeightFactor() : 4f;
         float maxTotal = getResources().getDisplayMetrics().heightPixels * 0.64f;
@@ -137,7 +140,7 @@ public final class KeyboardView extends View {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
         float factor = layout != null ? layout.totalHeightFactor() : 4f;
-        int height = (int) (rowHeightPx() * factor + dp(6));
+        int height = (int) (rowHeightPx() * factor + dp(4));
         setMeasuredDimension(width, height);
     }
 
@@ -152,16 +155,16 @@ public final class KeyboardView extends View {
         geometryDirty = false;
         float width = getWidth();
         float rowH = rowHeightPx();
-        float boardX = dp(3);
-        float boardW = width - dp(6);
+        float boardX = dp(2);
+        float boardW = width - dp(4);
         boolean split = false;
         if (prefs != null && prefs.boardMode() != 0 && !isLandscape()) {
-            boardW = (width - dp(6)) * prefs.boardWidthPct() / 100f;
-            if (prefs.boardMode() == 1) boardX = width - dp(3) - boardW; // right
+            boardW = (width - dp(4)) * prefs.boardWidthPct() / 100f;
+            if (prefs.boardMode() == 1) boardX = width - dp(2) - boardW; // right
         } else if (prefs != null && isLandscape() && prefs.landscapeSplit()) {
             split = true;
         }
-        float y = dp(3);
+        float y = dp(2);
         for (Layouts.Row row : layout.rows) {
             float totalWeight = 0;
             for (Layouts.Key k : row.keys) totalWeight += k.weight;
@@ -224,16 +227,16 @@ public final class KeyboardView extends View {
         paint.setColor(theme.bg);
         canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
         if (royal() && bgBitmap == null) {
-            // faint diagonal gold sheen over near-black, kept very quiet
-            // so it never fights the letters (v3.1 eye-comfort pass)
+            // diagonal gold sheen over near-black, light enough to stay
+            // behind the letters
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.BUTT);
             float w = getWidth(), h = getHeight();
-            paint.setColor(Color.argb(15, 217, 164, 65));
+            paint.setColor(Color.argb(22, 217, 164, 65));
             paint.setStrokeWidth(dp(26));
             canvas.drawLine(w * 0.08f, h, w * 0.52f, 0, paint);
             canvas.drawLine(w * 0.72f, h, w * 1.05f, 0, paint);
-            paint.setColor(Color.argb(26, 232, 197, 110));
+            paint.setColor(Color.argb(40, 232, 197, 110));
             paint.setStrokeWidth(dp(2));
             canvas.drawLine(w * 0.20f, h, w * 0.62f, 0, paint);
             canvas.drawLine(w * 0.86f, h, w * 1.12f, 0, paint);
@@ -270,26 +273,58 @@ public final class KeyboardView extends View {
                 else fill = k.func ? theme.keyFunc : theme.key;
                 rect.set(k.x + gapH, k.y + gapV, k.x + k.w - gapH, k.y + k.h - gapV);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(fill);
-                canvas.drawRoundRect(rect, corner, corner, paint);
                 if (royal()) {
-                    // soft top sheen + thin muted-gold border
-                    paint.setColor(Color.argb(goldKey ? 34 : 15, 255, 240, 200));
-                    RectF sheen = new RectF(rect.left + dp(1), rect.top + dp(1),
-                            rect.right - dp(1), rect.top + rect.height() * 0.42f);
-                    canvas.drawRoundRect(sheen, corner, corner, paint);
-                    paint.setColor(Color.argb(34, 0, 0, 0));
-                    RectF shade = new RectF(rect.left + dp(1),
-                            rect.bottom - rect.height() * 0.30f,
-                            rect.right - dp(1), rect.bottom - dp(1));
-                    canvas.drawRoundRect(shade, corner, corner, paint);
-                    paint.setStyle(Paint.Style.STROKE);
-                    paint.setStrokeWidth(dp(1));
-                    paint.setColor(goldKey ? Color.parseColor("#755A24")
-                            : Color.parseColor("#7D6428"));
+                    // soft drop shadow so keys sit on the board
+                    paint.setColor(Color.argb(130, 0, 0, 0));
+                    RectF shadow = new RectF(rect.left, rect.top + dp(1.6f),
+                            rect.right, rect.bottom + dp(1.6f));
+                    canvas.drawRoundRect(shadow, corner, corner, paint);
+                    // glossy vertical gradient: lit top, deep bottom
+                    int top, mid, bottom;
+                    if (pressed && !goldKey) {
+                        top = Color.parseColor("#57431F");
+                        mid = Color.parseColor("#45351A");
+                        bottom = Color.parseColor("#2E2310");
+                    } else if (goldKey || k.accent) {
+                        top = Color.parseColor("#F4D27E");
+                        mid = Color.parseColor("#DFAF45");
+                        bottom = Color.parseColor("#A87B24");
+                    } else if (k.func) {
+                        top = Color.parseColor("#2B251B");
+                        mid = Color.parseColor("#1E1A13");
+                        bottom = Color.parseColor("#100E0A");
+                    } else {
+                        top = Color.parseColor("#29231A");
+                        mid = Color.parseColor("#171410");
+                        bottom = Color.parseColor("#0C0B09");
+                    }
+                    paint.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                            new int[]{top, mid, bottom},
+                            new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
                     canvas.drawRoundRect(rect, corner, corner, paint);
+                    paint.setShader(null);
+                    // top sheen line
+                    paint.setColor(Color.argb(goldKey ? 50 : 26, 255, 244, 210));
+                    RectF sheen = new RectF(rect.left + dp(1.5f), rect.top + dp(1),
+                            rect.right - dp(1.5f), rect.top + rect.height() * 0.32f);
+                    canvas.drawRoundRect(sheen, corner, corner, paint);
+                    // clear gold border (v3.1 was too washed-out)
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(1.1f));
+                    paint.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                            goldKey ? Color.parseColor("#8A6825")
+                                    : Color.parseColor("#D9B45F"),
+                            goldKey ? Color.parseColor("#5E4715")
+                                    : Color.parseColor("#8A6D2B"),
+                            Shader.TileMode.CLAMP));
+                    canvas.drawRoundRect(rect, corner, corner, paint);
+                    paint.setShader(null);
                     paint.setStyle(Paint.Style.FILL);
-                } else if (goldKey || k.accent) {
+                } else {
+                    paint.setColor(fill);
+                    canvas.drawRoundRect(rect, corner, corner, paint);
+                }
+                if (!royal() && (goldKey || k.accent)) {
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(dp(1));
                     paint.setColor(darken(fill, 0.25f));
@@ -314,11 +349,13 @@ public final class KeyboardView extends View {
                 if (drawKeyIcon(canvas, k, textColor)) {
                     // icon keys still show their hint below
                 } else {
-                    float size = dp(k.label.length() > 3 ? 13 : 20) * fontScale;
+                    float size = dp(k.label.length() > 3 ? 13 : 20.5f) * fontScale;
                     if (k.action == Layouts.A_SPACE) size = dp(13) * fontScale;
                     if (k.smallText) size = dp(15) * fontScale;
                     if (k.label.length() == 2) size = dp(16) * fontScale;
                     textPaint.setTextSize(size);
+                    textPaint.setTypeface(royal() && k.label.length() <= 2
+                            ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
                     String label = k.label;
                     float maxW = k.w - dp(6);
                     if (textPaint.measureText(label) > maxW) {
@@ -384,6 +421,13 @@ public final class KeyboardView extends View {
                 icons.draw(canvas, R.drawable.ic_ms_keyboard_return,
                         cx, cy, dp(26), ink);
                 return true;
+            case Layouts.A_LANG:
+                icons.draw(canvas, R.drawable.ic_ms_globe, cx, cy, dp(23), ink);
+                return true;
+            case Layouts.A_EMOJI:
+                icons.draw(canvas, R.drawable.ic_ms_sentiment_satisfied,
+                        cx, cy, dp(23), ink);
+                return true;
             case Layouts.A_LEFT:
                 icons.draw(canvas, R.drawable.ic_ms_chevron_left, cx, cy, dp(24), ink);
                 return true;
@@ -413,8 +457,8 @@ public final class KeyboardView extends View {
         Layouts.Key k = pressedKey;
         if (k.action != Layouts.A_CHAR && k.action != Layouts.A_DOT) return;
         if (k.smallText) return;
-        float pw = Math.max(k.w * 1.15f, dp(48));
-        float ph = dp(56);
+        float pw = Math.max(k.w * 1.3f, dp(54));
+        float ph = dp(62);
         float px = clamp(k.x + k.w / 2f - pw / 2f, dp(2), getWidth() - pw - dp(2));
         float py = k.y - ph - dp(6);
         if (py < dp(2)) py = k.y + k.h + dp(6);
@@ -423,13 +467,14 @@ public final class KeyboardView extends View {
         canvas.drawRoundRect(rect, dp(12), dp(12), paint);
         if (royal()) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.2f));
+            paint.setStrokeWidth(dp(1.4f));
             paint.setColor(theme.accent);
             canvas.drawRoundRect(rect, dp(12), dp(12), paint);
             paint.setStyle(Paint.Style.FILL);
         }
         textPaint.setColor(royal() ? theme.text : Color.WHITE);
-        textPaint.setTextSize(dp(28) * prefs.fontScalePct() / 100f);
+        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        textPaint.setTextSize(dp(31) * prefs.fontScalePct() / 100f);
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         canvas.drawText(k.label, px + pw / 2f, py + ph / 2f - (fm.ascent + fm.descent) / 2f,
                 textPaint);

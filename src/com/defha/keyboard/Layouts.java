@@ -93,11 +93,13 @@ public final class Layouts {
         return d;
     }
 
-    /** v3.0 bottom row: @؟! / 123 (or أبجد / 123 on symbol pages), comma,
-     *  cursor arrows flanking a wide space bar (microphone drawn on it,
-     *  long-press = voice input), dot, gold enter.
+    /** v4.0 bottom row, shaped like a real keyboard: @؟! / 123 (or
+     *  أبجد / 123 on symbol pages), globe language key, comma, a very
+     *  wide space bar (tap = space, drag = cursor, long-press = voice),
+     *  dot, gold enter. No cursor arrows here any more — they stole
+     *  space-bar width; cursor lives on the space drag + tools panel.
      *  @param symbolsPage 0 = letter layout, 1/2 = symbol page shown. */
-    private static Key[] bottomRowV3(boolean arabic, String enterLabel,
+    private static Key[] bottomRowV4(boolean arabic, String enterLabel,
                                      String spaceLabel, int symbolsPage) {
         Key first;
         Key num;
@@ -109,23 +111,25 @@ public final class Layouts {
             first = fn(arabic ? "ابج" : "ABC", A_LETTERS, 1.05f).gold();
             num = fn("123", symbolsPage == 1 ? A_SYMBOLS2 : A_SYMBOLS, 1.05f).gold();
         }
-        Key comma = k(arabic ? "،" : ",").w(0.85f);
+        Key globe = fn(arabic ? "EN" : "ع", A_LANG, 0.85f);
+        Key comma = k(arabic ? "،" : ",").w(0.75f);
         comma.alternates = arabic
                 ? new String[]{"؛", "؟", "!", ":", "…"}
                 : new String[]{";", "?", "!", ":", "'"};
-        Key left = fn("‹", A_LEFT, 0.72f);
-        Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 3.3f);
+        Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 4.3f);
         space.func = false;
-        Key right = fn("›", A_RIGHT, 0.72f);
-        Key dot = k(".").w(0.85f);
+        Key dot = k(".").w(0.8f);
         dot.action = A_DOT;
         Key enter = fn(enterLabel, A_ENTER, 1.55f).gold();
         enter.accent = true;
-        return new Key[]{first, num, comma, left, space, right, dot, enter};
+        return new Key[]{first, num, globe, comma, space, dot, enter};
     }
 
-    /** v3.0 Arabic layout (default): 11/11/10 in visual left-to-right
-     *  order, digit hints on the top row, gold delete, v3 bottom row.
+    /** Bottom-row height factor: 54dp when letter rows are 56dp. */
+    public static final float BOTTOM_FACTOR = 54f / 56f;
+
+    /** Arabic royal layout (default): 11/11/10 in visual left-to-right
+     *  order, digit hints on the top row, gold delete, v4 bottom row.
      *  Diacritics layer keeps its rows with the same bottom row. */
     public static Layout arabicRoyal(boolean numberRow, boolean diacritics,
                                      boolean emailField, String enterLabel,
@@ -175,7 +179,7 @@ public final class Layouts {
                     k("د").alt("ذ"),
                     goldDelete(1.55f));
         }
-        l.row(bottomRowV3(true, enterLabel, spaceLabel, 0));
+        l.row(BOTTOM_FACTOR, bottomRowV4(true, enterLabel, spaceLabel, 0));
         return l;
     }
 
@@ -190,31 +194,6 @@ public final class Layouts {
             if (arabicDigits) row[i].alt(western[i]);
         }
         return row;
-    }
-
-    /** Bottom row shared by letter layouts. Space is wide and carries the
-     *  user's signature label (may be empty). */
-    private static Key[] bottomRow(boolean arabic, boolean emailField, String enterLabel,
-                                   String spaceLabel) {
-        Key sym = fn(arabic ? "؟١٢٣" : "?123", A_SYMBOLS, 1.4f);
-        sym.alternates = new String[]{"الإعدادات"};
-        Key emoji = fn("☺", A_EMOJI, 0.9f);
-        Key lang = fn(arabic ? "EN" : "عربي", A_LANG, 1.1f);
-        Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 4.6f);
-        space.func = false;
-        Key dot = k(".").w(0.9f);
-        dot.action = A_DOT;
-        Key comma = k(arabic ? "،" : ",").w(0.9f);
-        comma.alternates = arabic
-                ? new String[]{"؛", "؟", "!", ":", "…"}
-                : new String[]{";", "?", "!", ":", "'"};
-        Key enter = fn(enterLabel, A_ENTER, 1.5f);
-        enter.accent = true;
-        if (emailField) {
-            Key at = k("@").w(0.9f);
-            return new Key[]{sym, emoji, lang, at, space, dot, enter};
-        }
-        return new Key[]{sym, emoji, lang, comma, space, dot, enter};
     }
 
     /** Arabic keyboard.
@@ -284,7 +263,7 @@ public final class Layouts {
                     k("ى"), k("ة").alt("ه"), k("و").alt("ؤ"), k("ز"),
                     k("ظ").alt("ط"), deleteKey(1.4f));
         }
-        l.row(bottomRow(true, emailField, enterLabel, spaceLabel));
+        l.row(BOTTOM_FACTOR, bottomRowV4(true, enterLabel, spaceLabel, 0));
         return l;
     }
 
@@ -313,7 +292,7 @@ public final class Layouts {
                 letter("c", up, "'", "'", "ç", "ć"), letter("v", up, ":", ":"),
                 letter("b", up, ";", ";"), letter("n", up, "!", "!", "ñ"),
                 letter("m", up, "?", "?"), goldDelete(1.5f));
-        l.row(bottomRowV3(false, enterLabel, spaceLabel, 0));
+        l.row(BOTTOM_FACTOR, bottomRowV4(false, enterLabel, spaceLabel, 0));
         return l;
     }
 
@@ -363,7 +342,7 @@ public final class Layouts {
                     k("∆"), k("©"), k("®"), k("™"), k("✓"),
                     k("§"), k("¶"), goldDelete(1.5f));
         }
-        l.row(bottomRowV3(arabic, enterLabel, spaceLabel, page2 ? 2 : 1));
+        l.row(BOTTOM_FACTOR, bottomRowV4(arabic, enterLabel, spaceLabel, page2 ? 2 : 1));
         return l;
     }
 
