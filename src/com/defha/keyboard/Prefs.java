@@ -239,9 +239,10 @@ public final class Prefs {
     private static int c(String hex) { return Color.parseColor(hex); }
 
     public static final Theme[] THEMES = {
+        // v3.1 eye-comfort pass: softer golds, same black/gold identity
         new Theme("royal", "أسود ذهبي فاخر", c("#080706"), c("#14120E"), c("#1C1913"),
-                c("#F3D27A"), c("#C9A44C"), c("#D9A441"), c("#0B0A08"),
-                c("#F3D27A"), c("#43351B")),
+                c("#EAD08A"), c("#B08D45"), c("#C79A3B"), c("#0B0A08"),
+                c("#EAD08A"), c("#3A2E18")),
         new Theme("light", "فاتح", c("#ECEFF3"), c("#FFFFFF"), c("#D5DAE1"), c("#1C1E21"),
                 c("#8A919C"), c("#1F7AE0"), c("#ECEFF3"), c("#1C1E21"), c("#C9D6E8")),
         new Theme("night", "ليلي", c("#14161A"), c("#2A2E35"), c("#1E2126"), c("#F2F3F5"),

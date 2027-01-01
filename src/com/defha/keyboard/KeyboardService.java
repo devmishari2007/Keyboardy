@@ -22,6 +22,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -56,7 +57,8 @@ public final class KeyboardService extends InputMethodService
     private KeyboardView keyboardView;
     private LinearLayout emojiPanel;
     private FrameLayout boardWrap;
-    private Button expandButton;
+    private ImageButton expandButton;
+    private MsIcons icons;
     private Bitmap bgBitmap;
     private String bgLoadedName = null;
 
@@ -142,6 +144,7 @@ public final class KeyboardService extends InputMethodService
     @Override public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
+        icons = new MsIcons(this);
         sounds = new Sounds(this);
         arabic = !"en".equals(prefs.language());
         prefs.raw().registerOnSharedPreferenceChangeListener(prefListener);
@@ -188,9 +191,9 @@ public final class KeyboardService extends InputMethodService
         boardWrap.addView(keyboardView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT));
-        expandButton = new Button(this);
-        expandButton.setText("⤢");
-        expandButton.setTextSize(16);
+        expandButton = new ImageButton(this);
+        expandButton.setContentDescription("العرض الكامل");
+        expandButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         expandButton.setBackgroundColor(Color.TRANSPARENT);
         expandButton.setVisibility(View.GONE);
         expandButton.setOnClickListener(v -> {
@@ -423,7 +426,8 @@ public final class KeyboardService extends InputMethodService
                         != android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         expandButton.setVisibility(oneHand && !panel ? View.VISIBLE : View.GONE);
         if (oneHand) {
-            expandButton.setTextColor(theme.suggestText);
+            expandButton.setImageDrawable(icons.sized(
+                    R.drawable.ic_ms_open_in_full, theme.suggestText, dp(22)));
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
                     expandButton.getLayoutParams();
             lp.gravity = prefs.boardMode() == 1
@@ -486,12 +490,12 @@ public final class KeyboardService extends InputMethodService
         refreshKeyboard();
     }
 
-    private String extraRowIcon() {
+    private int extraRowIconRes() {
         switch (prefs.extraRowActive()) {
-            case 0: return "❝";
-            case 1: return "😊";
-            case 2: return "✦";
-            default: return "≡";
+            case 0: return R.drawable.ic_ms_format_quote;
+            case 1: return R.drawable.ic_ms_sentiment_satisfied;
+            case 2: return R.drawable.ic_ms_auto_awesome;
+            default: return R.drawable.ic_ms_menu;
         }
     }
 
@@ -648,6 +652,27 @@ public final class KeyboardService extends InputMethodService
         return b;
     }
 
+    /** Strip button with an imported Material Symbols icon before its text. */
+    private Button stripButtonIcon(String label, int iconRes, int color,
+                                   boolean bold) {
+        Button b = stripButton(label, color, bold);
+        b.setCompoundDrawablesRelative(
+                icons.sized(iconRes, color, dp(20)), null, null, null);
+        b.setCompoundDrawablePadding(dp(6));
+        return b;
+    }
+
+    /** Icon-only strip/panel button (imported Material Symbols artwork). */
+    private ImageButton iconButton(int iconRes, int color, String desc) {
+        ImageButton b = new ImageButton(this);
+        b.setImageDrawable(icons.sized(iconRes, color, dp(23)));
+        b.setContentDescription(desc);
+        b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        return b;
+    }
+
     private void scheduleStrip() {
         if (stripScheduled) return;
         stripScheduled = true;
@@ -666,7 +691,8 @@ public final class KeyboardService extends InputMethodService
             // v3.0: mic / clipboard / decorate / settings / cursor arrows
             // live in the two toolbars above; the strip keeps phrases,
             // the optional quick-row cycler, and the suggestions.
-            Button phrases = stripButton("❝ عبارات", theme.suggestText, false);
+            Button phrases = stripButtonIcon("عبارات",
+                    R.drawable.ic_ms_format_quote, theme.suggestText, false);
             phrases.setOnClickListener(v -> {
                 mode = mode == MODE_PHRASES ? MODE_LETTERS : MODE_PHRASES;
                 refreshKeyboard();
@@ -674,7 +700,8 @@ public final class KeyboardService extends InputMethodService
             stripRow.addView(phrases);
 
             if (prefs.rowPhrases() || prefs.rowEmojiQuick() || prefs.rowDecor()) {
-                Button extra = stripButton(extraRowIcon(), theme.suggestText, false);
+                ImageButton extra = iconButton(extraRowIconRes(),
+                        theme.suggestText, "الصف الإضافي");
                 extra.setOnClickListener(v -> cycleExtraRow());
                 stripRow.addView(extra);
             }
@@ -682,7 +709,8 @@ public final class KeyboardService extends InputMethodService
             if (clipboardOpen) {
                 // select-all / copy / cut / paste live in the edit toolbar;
                 // this strip is the local clipboard history
-                Button close = stripButton("✕ إغلاق السجل", theme.accent, true);
+                Button close = stripButtonIcon("إغلاق السجل",
+                        R.drawable.ic_ms_close, theme.accent, true);
                 close.setOnClickListener(v -> {
                     clipboardOpen = false;
                     refreshKeyboard();
@@ -878,12 +906,20 @@ public final class KeyboardService extends InputMethodService
         Button space = stripButton(prefs.spaceLabel(), theme.suggestText, false);
         space.setOnClickListener(v -> onKey(spaceKey()));
         bottom.addView(space, new LinearLayout.LayoutParams(0, dp(46), 3f));
-        Button del = stripButton("⌫", theme.suggestText, true);
+        ImageButton del = iconButton(R.drawable.ic_ms_backspace,
+                theme.suggestText, "حذف");
         del.setOnClickListener(v -> { feedback(); deleteBefore(); afterEdit(); });
         bottom.addView(del, new LinearLayout.LayoutParams(0, dp(46), 1.2f));
-        Button enter = stripButton(enterLabel, theme.accent, true);
-        enter.setOnClickListener(v -> onKey(enterKey()));
-        bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        if ("↵".equals(enterLabel)) {
+            ImageButton enter = iconButton(R.drawable.ic_ms_keyboard_return,
+                    theme.accent, "إدخال");
+            enter.setOnClickListener(v -> onKey(enterKey()));
+            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        } else {
+            Button enter = stripButton(enterLabel, theme.accent, true);
+            enter.setOnClickListener(v -> onKey(enterKey()));
+            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        }
         emojiPanel.addView(bottom);
     }
 
@@ -921,7 +957,8 @@ public final class KeyboardService extends InputMethodService
             tab.setOnClickListener(v -> { phrasesCategory = idx; refreshKeyboard(); });
             tabs.addView(tab);
         }
-        Button convert = stripButton("✨ زخرفة آخر كلمة", theme.accent, true);
+        Button convert = stripButtonIcon("زخرفة آخر كلمة",
+                R.drawable.ic_ms_auto_awesome, theme.accent, true);
         convert.setOnClickListener(v -> decorateLastWord());
         tabs.addView(convert);
         tabsScroll.addView(tabs);
@@ -971,12 +1008,20 @@ public final class KeyboardService extends InputMethodService
         Button space = stripButton(prefs.spaceLabel(), theme.suggestText, false);
         space.setOnClickListener(v -> onKey(spaceKey()));
         bottom.addView(space, new LinearLayout.LayoutParams(0, dp(46), 3f));
-        Button del = stripButton("⌫", theme.suggestText, true);
+        ImageButton del = iconButton(R.drawable.ic_ms_backspace,
+                theme.suggestText, "حذف");
         del.setOnClickListener(v -> { feedback(); deleteBefore(); afterEdit(); });
         bottom.addView(del, new LinearLayout.LayoutParams(0, dp(46), 1.2f));
-        Button enter = stripButton(enterLabel, theme.accent, true);
-        enter.setOnClickListener(v -> onKey(enterKey()));
-        bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        if ("↵".equals(enterLabel)) {
+            ImageButton enter = iconButton(R.drawable.ic_ms_keyboard_return,
+                    theme.accent, "إدخال");
+            enter.setOnClickListener(v -> onKey(enterKey()));
+            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        } else {
+            Button enter = stripButton(enterLabel, theme.accent, true);
+            enter.setOnClickListener(v -> onKey(enterKey()));
+            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(46), 1.4f));
+        }
         return bottom;
     }
 
@@ -1032,7 +1077,7 @@ public final class KeyboardService extends InputMethodService
             original = Logic.currentWord(before);
             decorPos = -1;
             if (original.length() == 0) {
-                Toast.makeText(this, "اكتب كلمة أولًا ثم اضغط زر الزخرفة a→أ",
+                Toast.makeText(this, "اكتب كلمة أولًا ثم اضغط زر الزخرفة",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -1259,7 +1304,7 @@ public final class KeyboardService extends InputMethodService
             }
             return;
         }
-        if ("⚙ الإعدادات".equals(text)) {
+        if ("الإعدادات".equals(text)) {
             openSettings();
             return;
         }

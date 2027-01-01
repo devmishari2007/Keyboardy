@@ -3,21 +3,25 @@
 **لوحة مفاتيح عربية/إنجليزية خفيفة لأندرويد، تعمل بالكامل على الجهاز**
 **A lightweight Arabic/English Android keyboard that works entirely on-device**
 
-كيبوردي خدمة إدخال (InputMethodService) أصلية بالكامل: كود وأصول واسم
-وأيقونة خاصة بالمشروع. كل البيانات محلية على هاتفك، والصلاحية الوحيدة
+كيبوردي خدمة إدخال (InputMethodService) بكود واسم وأيقونة خاصة بالمشروع،
+وأيقونات واجهة مستوردة من مكتبة Material Symbols الرسمية (Apache-2.0). كل البيانات محلية على هاتفك، والصلاحية الوحيدة
 هي الاهتزاز.
 
-Keyboardy is a fully original input method service: its own code, assets,
-name and icon. All data stays on your phone, and its only permission is
+Keyboardy is an input method service with its own code, name and icon,
+using interface icons imported from Google's Material Symbols library
+(Apache-2.0). All data stays on your phone, and its only permission is
 vibration.
 
 ## المزايا / Features
 
-- **ثيم أسود ذهبي فاخر وتخطيط عربي 11/11/10** افتراضيًا في v3.0، مع
+- **أيقونات Material Symbols حقيقية في v3.1** بدل الأشكال المرسومة،
+  بحجم موحد وذهبي أهدأ ووهج أخف لراحة العين، بلا تغيير في السلوك.
+- **Real Material Symbols icons in v3.1** replacing hand-drawn shapes,
+  uniform size, calmer gold and softer glow for eye comfort.
+- **ثيم أسود ذهبي فاخر وتخطيط عربي 11/11/10** افتراضيًا، مع
   شريط تحرير (نسخ/قص/لصق/تحديد/مؤشر) وشريط أدوات (وجوه، إيموجي، تشكيل،
   زخرفة، En/ع) وصفحتي رموز. الثيمات والتخطيطات القديمة باقية في الإعدادات.
-- **Royal black/gold theme and 11/11/10 Arabic layout** by default in
-  v3.0, with an edit toolbar, a tools toolbar and two symbol pages. Old
+- **Royal black/gold theme and 11/11/10 Arabic layout** by default, with an edit toolbar, a tools toolbar and two symbol pages. Old
   themes and layouts remain in settings.
 
 - **ترتيب حروف الجوال 10/10/9** افتراضيًا، مع خيار قياسي 101، والحروف
@@ -81,4 +85,7 @@ under a different key.
 
 ## الرخصة / License
 
-MIT — انظر [LICENSE](LICENSE). / MIT — see [LICENSE](LICENSE).
+MIT — انظر [LICENSE](LICENSE). أيقونات Material Symbols من Google بموجب
+Apache-2.0 — انظر [NOTICE.md](NOTICE.md).
+MIT — see [LICENSE](LICENSE). Material Symbols icons by Google under
+Apache-2.0 — see [NOTICE.md](NOTICE.md).

@@ -51,6 +51,7 @@ public final class KeyboardView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final MsIcons icons;
 
     private Layouts.Key pressedKey;
     private Layouts.Key popupKey;
@@ -97,6 +98,7 @@ public final class KeyboardView extends View {
 
     public KeyboardView(Context ctx) {
         super(ctx);
+        icons = new MsIcons(ctx);
         setWillNotDraw(false);
     }
 
@@ -222,15 +224,16 @@ public final class KeyboardView extends View {
         paint.setColor(theme.bg);
         canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
         if (royal() && bgBitmap == null) {
-            // our own diagonal gold sheen lines over near-black
+            // faint diagonal gold sheen over near-black, kept very quiet
+            // so it never fights the letters (v3.1 eye-comfort pass)
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.BUTT);
             float w = getWidth(), h = getHeight();
-            paint.setColor(Color.argb(52, 217, 164, 65));
+            paint.setColor(Color.argb(15, 217, 164, 65));
             paint.setStrokeWidth(dp(26));
             canvas.drawLine(w * 0.08f, h, w * 0.52f, 0, paint);
             canvas.drawLine(w * 0.72f, h, w * 1.05f, 0, paint);
-            paint.setColor(Color.argb(90, 232, 197, 110));
+            paint.setColor(Color.argb(26, 232, 197, 110));
             paint.setStrokeWidth(dp(2));
             canvas.drawLine(w * 0.20f, h, w * 0.62f, 0, paint);
             canvas.drawLine(w * 0.86f, h, w * 1.12f, 0, paint);
@@ -270,20 +273,20 @@ public final class KeyboardView extends View {
                 paint.setColor(fill);
                 canvas.drawRoundRect(rect, corner, corner, paint);
                 if (royal()) {
-                    // glossy top sheen + thin gold border, drawn in code
-                    paint.setColor(Color.argb(goldKey ? 70 : 34, 255, 240, 200));
+                    // soft top sheen + thin muted-gold border
+                    paint.setColor(Color.argb(goldKey ? 34 : 15, 255, 240, 200));
                     RectF sheen = new RectF(rect.left + dp(1), rect.top + dp(1),
                             rect.right - dp(1), rect.top + rect.height() * 0.42f);
                     canvas.drawRoundRect(sheen, corner, corner, paint);
-                    paint.setColor(Color.argb(60, 0, 0, 0));
+                    paint.setColor(Color.argb(34, 0, 0, 0));
                     RectF shade = new RectF(rect.left + dp(1),
                             rect.bottom - rect.height() * 0.30f,
                             rect.right - dp(1), rect.bottom - dp(1));
                     canvas.drawRoundRect(shade, corner, corner, paint);
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(dp(1));
-                    paint.setColor(goldKey ? Color.parseColor("#8A6A2A")
-                            : Color.parseColor("#A8842F"));
+                    paint.setColor(goldKey ? Color.parseColor("#755A24")
+                            : Color.parseColor("#7D6428"));
                     canvas.drawRoundRect(rect, corner, corner, paint);
                     paint.setStyle(Paint.Style.FILL);
                 } else if (goldKey || k.accent) {
@@ -305,7 +308,7 @@ public final class KeyboardView extends View {
                 } else {
                     textColor = theme.text;
                 }
-                if (pressed && royal() && !goldKey) textColor = Color.parseColor("#FFE9A8");
+                if (pressed && royal() && !goldKey) textColor = Color.parseColor("#F5DE9E");
                 textPaint.setColor(textColor);
 
                 if (drawKeyIcon(canvas, k, textColor)) {
@@ -349,116 +352,59 @@ public final class KeyboardView extends View {
                     float dx = layout.rtl ? k.x + dp(7) : k.x + k.w - dp(7);
                     canvas.drawCircle(dx, k.y + dp(8), dp(1.6f), paint);
                 }
-                // active shift underline
-                if (k.action == Layouts.A_SHIFT && k.accent) {
-                    paint.setColor(textColor);
-                    float uw = dp(16);
-                    canvas.drawRect(k.x + k.w / 2f - uw / 2f, k.y + k.h - dp(9),
-                            k.x + k.w / 2f + uw / 2f, k.y + k.h - dp(6.5f), paint);
-                }
             }
         }
         drawPreview(canvas);
         drawPopup(canvas);
     }
 
-    /** Vector icons for special keys, drawn in code. Returns true when
-     *  the key was fully drawn as an icon (no text label needed). */
+    /** Special keys use imported Material Symbols icons (see MsIcons /
+     *  NOTICE.md), tinted to the key ink — black on gold keys. Returns
+     *  true when the key was fully drawn as an icon. */
     private boolean drawKeyIcon(Canvas canvas, Layouts.Key k, int ink) {
         float cx = k.x + k.w / 2f;
         float cy = k.y + k.h / 2f;
-        float u = dp(1);
-        paint.setColor(ink);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(2));
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-        boolean handled = true;
         switch (k.action) {
-            case Layouts.A_DELETE: {
-                android.graphics.Path p = new android.graphics.Path();
-                p.moveTo(cx - 13 * u, cy);
-                p.lineTo(cx - 6 * u, cy - 8 * u);
-                p.lineTo(cx + 12 * u, cy - 8 * u);
-                p.lineTo(cx + 12 * u, cy + 8 * u);
-                p.lineTo(cx - 6 * u, cy + 8 * u);
-                p.close();
-                canvas.drawPath(p, paint);
-                canvas.drawLine(cx - 1 * u, cy - 3.5f * u, cx + 6 * u, cy + 3.5f * u, paint);
-                canvas.drawLine(cx + 6 * u, cy - 3.5f * u, cx - 1 * u, cy + 3.5f * u, paint);
-                break;
-            }
-            case Layouts.A_SHIFT: {
-                if (!"⇧".equals(k.label) && !"⇪".equals(k.label)) {
-                    handled = false;
-                    break;
+            case Layouts.A_DELETE:
+                icons.draw(canvas, R.drawable.ic_ms_backspace, cx, cy, dp(26), ink);
+                return true;
+            case Layouts.A_SHIFT:
+                if ("⇧".equals(k.label)) {
+                    icons.draw(canvas, R.drawable.ic_ms_shift, cx, cy, dp(24), ink);
+                    return true;
                 }
-                android.graphics.Path p = new android.graphics.Path();
-                p.moveTo(cx, cy - 11 * u);
-                p.lineTo(cx + 9 * u, cy - 2 * u);
-                p.lineTo(cx + 4.5f * u, cy - 2 * u);
-                p.lineTo(cx + 4.5f * u, cy + 6 * u);
-                p.lineTo(cx - 4.5f * u, cy + 6 * u);
-                p.lineTo(cx - 4.5f * u, cy - 2 * u);
-                p.lineTo(cx - 9 * u, cy - 2 * u);
-                p.close();
-                canvas.drawPath(p, paint);
-                canvas.drawLine(cx - 7 * u, cy + 10 * u, cx + 7 * u, cy + 10 * u, paint);
-                if ("⇪".equals(k.label))
-                    canvas.drawLine(cx - 7 * u, cy + 13.5f * u, cx + 7 * u, cy + 13.5f * u, paint);
-                break;
-            }
-            case Layouts.A_ENTER: {
-                if (!"↵".equals(k.label)) { handled = false; break; }
-                android.graphics.Path p = new android.graphics.Path();
-                p.moveTo(cx + 11 * u, cy - 9 * u);
-                p.lineTo(cx + 11 * u, cy + 4 * u);
-                p.lineTo(cx - 8 * u, cy + 4 * u);
-                canvas.drawPath(p, paint);
-                canvas.drawLine(cx - 8 * u, cy + 4 * u, cx - 2 * u, cy - 2 * u, paint);
-                canvas.drawLine(cx - 8 * u, cy + 4 * u, cx - 2 * u, cy + 10 * u, paint);
-                break;
-            }
-            case Layouts.A_LEFT: {
-                android.graphics.Path p = new android.graphics.Path();
-                p.moveTo(cx + 4 * u, cy - 8 * u);
-                p.lineTo(cx - 5 * u, cy);
-                p.lineTo(cx + 4 * u, cy + 8 * u);
-                canvas.drawPath(p, paint);
-                break;
-            }
-            case Layouts.A_RIGHT: {
-                android.graphics.Path p = new android.graphics.Path();
-                p.moveTo(cx - 4 * u, cy - 8 * u);
-                p.lineTo(cx + 5 * u, cy);
-                p.lineTo(cx - 4 * u, cy + 8 * u);
-                canvas.drawPath(p, paint);
-                break;
-            }
+                if ("⇪".equals(k.label)) {
+                    icons.draw(canvas, R.drawable.ic_ms_keyboard_capslock,
+                            cx, cy, dp(24), ink);
+                    return true;
+                }
+                return false; // أبجد / diacritics layers keep their text label
+            case Layouts.A_ENTER:
+                if (!"↵".equals(k.label)) return false;
+                icons.draw(canvas, R.drawable.ic_ms_keyboard_return,
+                        cx, cy, dp(26), ink);
+                return true;
+            case Layouts.A_LEFT:
+                icons.draw(canvas, R.drawable.ic_ms_chevron_left, cx, cy, dp(24), ink);
+                return true;
+            case Layouts.A_RIGHT:
+                icons.draw(canvas, R.drawable.ic_ms_chevron_right, cx, cy, dp(24), ink);
+                return true;
             case Layouts.A_SPACE: {
                 // microphone in the middle of the space bar; the user's
                 // signature (if any) sits small under it. Tap = space,
                 // drag = cursor, long-press = voice input.
-                float my = cy - 4 * u;
-                rect.set(cx - 4.5f * u, my - 10 * u, cx + 4.5f * u, my + 3 * u);
-                canvas.drawRoundRect(rect, 4.5f * u, 4.5f * u, paint);
-                rect.set(cx - 8 * u, my - 4 * u, cx + 8 * u, my + 8 * u);
-                canvas.drawArc(rect, 15, 150, false, paint);
-                canvas.drawLine(cx, my + 8 * u, cx, my + 12 * u, paint);
-                canvas.drawLine(cx - 6 * u, my + 12 * u, cx + 6 * u, my + 12 * u, paint);
+                icons.draw(canvas, R.drawable.ic_ms_mic, cx, cy - dp(4), dp(22), ink);
                 if (k.label != null && k.label.length() > 0) {
                     textPaint.setColor(ink);
                     textPaint.setTextSize(dp(9.5f) * prefs.fontScalePct() / 100f);
                     canvas.drawText(k.label, cx, k.y + k.h - dp(5), textPaint);
                 }
-                break;
+                return true;
             }
             default:
-                handled = false;
-                break;
+                return false;
         }
-        paint.setStyle(Paint.Style.FILL);
-        return handled;
     }
 
     private void drawPreview(Canvas canvas) {

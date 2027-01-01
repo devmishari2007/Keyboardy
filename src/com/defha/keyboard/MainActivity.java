@@ -21,6 +21,8 @@ import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -73,10 +75,11 @@ public final class MainActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(14), dp(16), dp(10));
-        Button back = new Button(this);
-        back.setText("›");
-        back.setTextSize(22);
-        back.setTextColor(ACCENT);
+        ImageButton back = new ImageButton(this);
+        back.setImageDrawable(new MsIcons(this).sized(
+                R.drawable.ic_ms_chevron_right, ACCENT, dp(26)));
+        back.setContentDescription("رجوع");
+        back.setScaleType(ImageView.ScaleType.CENTER);
         back.setBackgroundColor(Color.TRANSPARENT);
         back.setOnClickListener(v -> onBackPressed());
         header.addView(back);
@@ -196,11 +199,11 @@ public final class MainActivity extends Activity {
         if (subtitle != null) label(texts, subtitle, 13, MUTED, false).setPadding(0, dp(2), 0, 0);
         row.addView(texts, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView arrow = new TextView(this);
-        arrow.setText("‹");
-        arrow.setTextSize(20);
-        arrow.setTextColor(MUTED);
-        row.addView(arrow);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(new MsIcons(this).sized(
+                R.drawable.ic_ms_chevron_left, MUTED, dp(22)));
+        arrow.setScaleType(ImageView.ScaleType.CENTER);
+        row.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(28)));
         row.setOnClickListener(v -> show(screen));
         parent.addView(row);
     }
@@ -339,12 +342,11 @@ public final class MainActivity extends Activity {
         }
 
         LinearLayout whatsNew = card();
-        label(whatsNew, "الجديد في 3.0", 16, TEXT, true);
-        label(whatsNew, "ثيم أسود ذهبي فاخر وتخطيط عربي 11/11/10، شريط تحرير علوي "
-                + "(تحديد الكل، نسخ، قص، لصق، أسهم مؤشر، سجل حافظة، وضع تحديد) وشريط أدوات "
-                + "(إعدادات، وجوه، إيموجي، تشكيل، زخرفة a→أ، تبديل لغة En/ع)، صفحتا رموز "
-                + "جديدتان، وميكروفون على المسافة (ضغط مطول للإدخال الصوتي). الثيمات "
-                + "والتخطيطات القديمة باقية في الإعدادات.", 14, MUTED, false);
+        label(whatsNew, "الجديد في 3.1", 16, TEXT, true);
+        label(whatsNew, "أيقونات حقيقية مستوردة من مكتبة Material Symbols الرسمية "
+                + "بدل الأشكال المرسومة، بحجم موحد وذهبي أهدأ ووهج أخف لراحة العين. "
+                + "نفس الثيم الأسود الذهبي والتخطيط العربي 11/11/10 وشريطا التحرير "
+                + "والأدوات وصفحتا الرموز وميكروفون المسافة، وكل شيء يعمل كما كان.", 14, MUTED, false);
         actionButton(whatsNew, "جرّب الكتابة الآن", false, v -> {
             // focus the test field below by rebuilding home
             show("home", false);
@@ -376,7 +378,8 @@ public final class MainActivity extends Activity {
         navRow(cats, "النسخ الاحتياطي", "تصدير واستيراد كل شيء في ملف واحد", "backup");
 
         LinearLayout about = card();
-        label(about, "كيبوردي v3.0 — كل شيء يعمل على جهازك محليًا، بدون إنترنت وبدون تتبع.",
+        label(about, "كيبوردي v3.1 — كل شيء يعمل على جهازك محليًا، بدون إنترنت وبدون تتبع. "
+                + "أيقونات الواجهة: Material Symbols من Google (Apache-2.0).",
                 13, MUTED, false);
 
         LinearLayout devInfo = card();
@@ -908,7 +911,7 @@ public final class MainActivity extends Activity {
         label(board, "عرض اللوحة", 16, TEXT, true);
         choiceRow(board, "وضع العرض", Prefs.BOARD_MODE, Prefs.BOARD_MODE_NAMES, 0);
         sliderRow(board, "عرض وضع اليد الواحدة", Prefs.BOARD_WIDTH_PCT, 65, 100, 82, "%");
-        label(board, "في وضع اليد الواحدة يظهر زر ⤢ على الطرف الفارغ للعودة للعرض الكامل.",
+        label(board, "في وضع اليد الواحدة يظهر زر التوسيع على الطرف الفارغ للعودة للعرض الكامل.",
                 13, MUTED, false);
         switchRow(board, "انكماش تلقائي في الوضع الأفقي",
                 "صفوف أقصر حتى لا تغطي الشاشة", Prefs.LANDSCAPE_SHRINK, true);
@@ -918,7 +921,7 @@ public final class MainActivity extends Activity {
 
     private void buildRows() {
         LinearLayout c = card();
-        label(c, "صف إضافي فوق الحروف يُبدَّل من زر الشريط (❝/😊/✦/≡)، "
+        label(c, "صف إضافي فوق الحروف يُبدَّل من زر الشريط، "
                 + "أو اعرض كل الصفوف المفعّلة معًا.", 13, MUTED, false);
         switchRow(c, "صف عبارات سريعة", null, Prefs.ROW_PHRASES, true);
         switchRow(c, "صف إيموجي سريع", null, Prefs.ROW_EMOJI_QUICK, false);
@@ -934,7 +937,7 @@ public final class MainActivity extends Activity {
 
     private void buildPhrases() {
         LinearLayout c = card();
-        label(c, "عبارات جاهزة تُدرج بضغطة من زر ❝ في الكيبورد، "
+        label(c, "عبارات جاهزة تُدرج بضغطة من زر العبارات في الكيبورد، "
                 + "وكلها قابلة للتحرير.", 13, MUTED, false);
         for (Map.Entry<String, List<String>> e : prefs.phrases().entrySet()) {
             final String category = e.getKey();
@@ -946,7 +949,7 @@ public final class MainActivity extends Activity {
                 show("phrasecat");
             });
         }
-        actionButton(c, "محوّل الزخرفة ✨", true, v -> show("converter"));
+        actionButton(c, "محوّل الزخرفة", true, v -> show("converter"));
         actionButton(c, "استعادة العبارات الافتراضية", false, v -> {
             prefs.remove(Prefs.DATA_PHRASES);
             show("phrases", false);
@@ -972,7 +975,7 @@ public final class MainActivity extends Activity {
     private void buildConverter() {
         LinearLayout c = card();
         label(c, "اكتب نصًا عربيًا أو إنجليزيًا وحوّله لأنماط مزخرفة، "
-                + "ثم اضغط النمط لنسخه. ومن الكيبورد: زر ✨ يزخرف آخر كلمة "
+                + "ثم اضغط النمط لنسخه. ومن الكيبورد: زر الزخرفة يزخرف آخر كلمة "
                 + "وكل ضغطة تبدّل النمط.", 13, MUTED, false);
         EditText input = new EditText(this);
         input.setHint("اكتب النص هنا… مثال: السلام عليكم أو Hello");
@@ -982,7 +985,7 @@ public final class MainActivity extends Activity {
         LinearLayout results = new LinearLayout(this);
         results.setOrientation(LinearLayout.VERTICAL);
         c.addView(results);
-        actionButton(c, "حوّل ✨", true, v -> {
+        actionButton(c, "حوّل", true, v -> {
             String text = input.getText().toString().trim();
             results.removeAllViews();
             if (text.length() == 0) {
@@ -1018,7 +1021,7 @@ public final class MainActivity extends Activity {
                 Prefs.CLIP_HISTORY_ON, true);
         List<String> history = prefs.clipHistory();
         if (history.isEmpty()) {
-            label(c, "السجل فارغ. انسخ أي نص أثناء الكتابة وسيظهر هنا وفي زر 📋 بالكيبورد.",
+            label(c, "السجل فارغ. انسخ أي نص أثناء الكتابة وسيظهر هنا وفي سجل الحافظة بالكيبورد.",
                     13, MUTED, false);
         } else {
             for (String item : history) {

@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## v3.1
+- أيقونات واجهة حقيقية مستوردة من مكتبة Material Symbols الرسمية من Google (الأسلوب المستدير، Apache-2.0) بدل الأشكال المرسومة بالكود: شريطا التحرير والأدوات والمفاتيح الخاصة وزر التوسيع وأزرار اللوحات.
+- Real interface icons imported from Google's Material Symbols library (rounded, Apache-2.0) replacing hand-drawn shapes: edit/tools toolbars, special keys, expand button and panel buttons.
+- حجم أيقونات موحد وذهبي أهدأ ووهج خطوط وحدود أخف لراحة العين، بلا تغيير في التخطيطات أو المميزات أو السلوك.
+- Uniform icon size, calmer gold and softer sheen/borders for eye comfort; no layout, feature or behaviour change.
+
 ## v3.0
 - ثيم «أسود ذهبي فاخر» افتراضيًا وتخطيط عربي 11/11/10 مع تلميحات أرقام وبدائل بالضغط المطول.
 - Royal black/gold theme by default and an 11/11/10 Arabic layout with digit hints and long-press alternates.

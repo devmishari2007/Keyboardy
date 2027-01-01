@@ -173,6 +173,13 @@ public final class DeveloperInfo {
         copy.setGravity(Gravity.CENTER);
         copy.setPadding(0, dp(c, 10), 0, 0);
         col.addView(copy);
+        TextView legal = tv(c, arabic
+                ? "أيقونات الواجهة: Material Symbols من Google — Apache-2.0"
+                : "Interface icons: Material Symbols by Google — Apache-2.0",
+                11, muted, false);
+        legal.setGravity(Gravity.CENTER);
+        legal.setPadding(0, dp(c, 4), 0, 0);
+        col.addView(legal);
         return col;
     }
 }

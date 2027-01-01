@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,9 +13,11 @@ import android.view.View;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One of the two v3.0 toolbars above the keys. All icons are drawn
- *  here with canvas paths (our own artwork, no copied assets and no
- *  cheap text symbols). Items can be active (gold) or disabled (dim). */
+/** One of the two toolbars above the keys. Every icon is an imported
+ *  Material Symbols (rounded) VectorDrawable (see MsIcons / NOTICE.md),
+ *  tinted at runtime — nothing is hand-drawn in code. The En / ع language
+ *  keys stay text, as they are language names. Items can be active
+ *  (gold pill) or disabled (dim). */
 public final class ToolbarView extends View {
     public interface Listener {
         void onToolbarItem(int id, boolean longPress);
@@ -56,7 +57,7 @@ public final class ToolbarView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final Path path = new Path();
+    private final MsIcons icons;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Listener listener;
     private Prefs.Theme theme;
@@ -75,6 +76,7 @@ public final class ToolbarView extends View {
 
     public ToolbarView(Context ctx, boolean editBar) {
         super(ctx);
+        icons = new MsIcons(ctx);
         int[] ids = editBar
                 ? new int[]{ID_HIDE, ID_SELECT_ALL, ID_COPY, ID_CUT,
                         ID_CURSOR_LEFT, ID_CURSOR_RIGHT, ID_PASTE,
@@ -133,9 +135,8 @@ public final class ToolbarView extends View {
         paint.setColor(royal() ? Color.parseColor("#0D0C0A") : theme.suggestBg);
         canvas.drawRect(0, 0, w, h, paint);
         if (royal()) {
-            paint.setColor(Color.argb(46, 217, 164, 65));
-            canvas.drawRect(0, 0, w, dp(10), paint);
-            paint.setColor(Color.parseColor("#8A6A2A"));
+            // one quiet hairline only — no glow band over the tools
+            paint.setColor(Color.argb(90, 138, 106, 42));
             canvas.drawRect(0, h - dp(1), w, h, paint);
         }
         for (Item item : items) drawItem(canvas, item, h);
@@ -145,7 +146,7 @@ public final class ToolbarView extends View {
         float cx = item.x + item.w / 2f;
         float cy = h / 2f;
         boolean isPressed = item == pressed;
-        int ink = royal() ? Color.parseColor("#E8C56E") : theme.suggestText;
+        int ink = royal() ? Color.parseColor("#D9B45F") : theme.suggestText;
         if (item.active || isPressed) {
             // gold pill behind the active / pressed tool
             paint.setStyle(Paint.Style.FILL);
@@ -157,28 +158,9 @@ public final class ToolbarView extends View {
         }
         if (!item.enabled) ink = Color.argb(90, Color.red(ink), Color.green(ink),
                 Color.blue(ink));
-        paint.setColor(ink);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(1.8f));
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
         textPaint.setColor(ink);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        drawIcon(canvas, item.id, cx, cy);
-        paint.setStyle(Paint.Style.FILL);
-    }
-
-    private void line(Canvas c, float x1, float y1, float x2, float y2) {
-        c.drawLine(x1, y1, x2, y2, paint);
-    }
-
-    private void circle(Canvas c, float cx, float cy, float r) {
-        c.drawCircle(cx, cy, r, paint);
-    }
-
-    private void rrect(Canvas c, float l, float t, float r, float b, float rad) {
-        rect.set(l, t, r, b);
-        c.drawRoundRect(rect, rad, rad, paint);
+        drawIcon(canvas, item.id, cx, cy, ink);
     }
 
     private void text(Canvas c, String s, float cx, float cy, float sizeDp) {
@@ -187,126 +169,34 @@ public final class ToolbarView extends View {
         c.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint);
     }
 
-    private void drawIcon(Canvas c, int id, float cx, float cy) {
-        float u = dp(1);
+    /** Imported Material Symbols icon for each tool, one uniform size. */
+    private void drawIcon(Canvas c, int id, float cx, float cy, int ink) {
+        int res;
         switch (id) {
-            case ID_HIDE: // X in a circle
-                circle(c, cx, cy, 10 * u);
-                line(c, cx - 4 * u, cy - 4 * u, cx + 4 * u, cy + 4 * u);
-                line(c, cx + 4 * u, cy - 4 * u, cx - 4 * u, cy + 4 * u);
-                break;
-            case ID_SELECT_ALL: // dashed frame with corner ticks
-                rrect(c, cx - 11 * u, cy - 8 * u, cx + 11 * u, cy + 8 * u, 2 * u);
-                line(c, cx - 6 * u, cy, cx + 6 * u, cy);
-                break;
-            case ID_COPY: // two overlapping sheets
-                rrect(c, cx - 4 * u, cy - 10 * u, cx + 10 * u, cy + 6 * u, 2 * u);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(royal() ? Color.parseColor("#0D0C0A") : theme.suggestBg);
-                rect.set(cx - 11 * u, cy - 5 * u, cx + 5 * u, cy + 11 * u);
-                c.drawRoundRect(rect, 2 * u, 2 * u, paint);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(textPaint.getColor());
-                rrect(c, cx - 11 * u, cy - 5 * u, cx + 5 * u, cy + 11 * u, 2 * u);
-                break;
-            case ID_CUT: // scissors
-                circle(c, cx - 6 * u, cy + 7 * u, 3.4f * u);
-                circle(c, cx + 6 * u, cy + 7 * u, 3.4f * u);
-                line(c, cx - 4 * u, cy + 4 * u, cx + 8 * u, cy - 10 * u);
-                line(c, cx + 4 * u, cy + 4 * u, cx - 8 * u, cy - 10 * u);
-                break;
-            case ID_CURSOR_LEFT:
-                path.reset();
-                path.moveTo(cx + 5 * u, cy - 9 * u);
-                path.lineTo(cx - 6 * u, cy);
-                path.lineTo(cx + 5 * u, cy + 9 * u);
-                c.drawPath(path, paint);
-                break;
-            case ID_CURSOR_RIGHT:
-                path.reset();
-                path.moveTo(cx - 5 * u, cy - 9 * u);
-                path.lineTo(cx + 6 * u, cy);
-                path.lineTo(cx - 5 * u, cy + 9 * u);
-                c.drawPath(path, paint);
-                break;
-            case ID_PASTE: // clipboard with plus
-                rrect(c, cx - 9 * u, cy - 8 * u, cx + 9 * u, cy + 11 * u, 2 * u);
-                rrect(c, cx - 4 * u, cy - 11 * u, cx + 4 * u, cy - 5 * u, 2 * u);
-                line(c, cx, cy - 1 * u, cx, cy + 7 * u);
-                line(c, cx - 4 * u, cy + 3 * u, cx + 4 * u, cy + 3 * u);
-                break;
-            case ID_CLIP_HISTORY: // clipboard with list lines
-                rrect(c, cx - 9 * u, cy - 8 * u, cx + 9 * u, cy + 11 * u, 2 * u);
-                rrect(c, cx - 4 * u, cy - 11 * u, cx + 4 * u, cy - 5 * u, 2 * u);
-                line(c, cx - 5 * u, cy + 1 * u, cx + 5 * u, cy + 1 * u);
-                line(c, cx - 5 * u, cy + 6 * u, cx + 5 * u, cy + 6 * u);
-                break;
-            case ID_SELECT_MODE: // pencil over a text frame
-                rrect(c, cx - 11 * u, cy - 9 * u, cx + 6 * u, cy + 10 * u, 2 * u);
-                line(c, cx - 7 * u, cy - 3 * u, cx + 2 * u, cy - 3 * u);
-                line(c, cx - 7 * u, cy + 2 * u, cx - 1 * u, cy + 2 * u);
-                path.reset();
-                path.moveTo(cx + 2 * u, cy + 10 * u);
-                path.lineTo(cx + 11 * u, cy + 1 * u);
-                path.lineTo(cx + 7 * u, cy - 3 * u);
-                path.lineTo(cx - 2 * u, cy + 6 * u);
-                path.close();
-                c.drawPath(path, paint);
-                break;
-            case ID_SETTINGS: // gear
-                circle(c, cx, cy, 4 * u);
-                for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4;
-                    line(c, cx + (float) Math.cos(a) * 6.5f * u,
-                            cy + (float) Math.sin(a) * 6.5f * u,
-                            cx + (float) Math.cos(a) * 10.5f * u,
-                            cy + (float) Math.sin(a) * 10.5f * u);
-                }
-                break;
-            case ID_FACES: // honest "وجوه" badge (built-in faces, no online GIF)
-                rrect(c, cx - 16 * u, cy - 10 * u, cx + 16 * u, cy + 10 * u, 5 * u);
-                text(c, "وجوه", cx, cy, 12);
-                break;
-            case ID_EMOJI: // smiley
-                circle(c, cx, cy, 10 * u);
-                paint.setStyle(Paint.Style.FILL);
-                c.drawCircle(cx - 3.5f * u, cy - 2.5f * u, 1.5f * u, paint);
-                c.drawCircle(cx + 3.5f * u, cy - 2.5f * u, 1.5f * u, paint);
-                paint.setStyle(Paint.Style.STROKE);
-                rect.set(cx - 5.5f * u, cy - 3 * u, cx + 5.5f * u, cy + 6 * u);
-                c.drawArc(rect, 25, 130, false, paint);
-                break;
-            case ID_DIACRITICS: // ع with vowel marks
-                text(c, "ع", cx, cy + 3 * u, 17);
-                line(c, cx - 6 * u, cy - 10 * u, cx - 1 * u, cy - 13 * u);
-                line(c, cx + 1 * u, cy - 13 * u, cx + 6 * u, cy - 10 * u);
-                break;
-            case ID_DECORATE:
-                text(c, "a→\u200Eأ", cx, cy, 14);
-                break;
-            case ID_CLIPBOARD: // clipboard with scissors mark
-                rrect(c, cx - 9 * u, cy - 8 * u, cx + 9 * u, cy + 11 * u, 2 * u);
-                rrect(c, cx - 4 * u, cy - 11 * u, cx + 4 * u, cy - 5 * u, 2 * u);
-                circle(c, cx - 3 * u, cy + 6 * u, 2.2f * u);
-                circle(c, cx + 3 * u, cy + 6 * u, 2.2f * u);
-                line(c, cx - 2 * u, cy + 4 * u, cx + 5 * u, cy - 3 * u);
-                line(c, cx + 2 * u, cy + 4 * u, cx - 5 * u, cy - 3 * u);
-                break;
-            case ID_GLOBE:
-                circle(c, cx, cy, 10 * u);
-                rect.set(cx - 5 * u, cy - 10 * u, cx + 5 * u, cy + 10 * u);
-                c.drawOval(rect, paint);
-                line(c, cx - 10 * u, cy, cx + 10 * u, cy);
-                break;
-            case ID_LANG_EN:
-                text(c, "En", cx, cy, 16);
-                break;
-            case ID_LANG_AR:
-                text(c, "ع", cx, cy, 19);
-                break;
-            default:
-                break;
+            case ID_HIDE: res = R.drawable.ic_ms_keyboard_hide; break;
+            case ID_SELECT_ALL: res = R.drawable.ic_ms_select_all; break;
+            case ID_COPY: res = R.drawable.ic_ms_content_copy; break;
+            case ID_CUT: res = R.drawable.ic_ms_content_cut; break;
+            case ID_CURSOR_LEFT: res = R.drawable.ic_ms_chevron_left; break;
+            case ID_CURSOR_RIGHT: res = R.drawable.ic_ms_chevron_right; break;
+            case ID_PASTE: res = R.drawable.ic_ms_content_paste; break;
+            case ID_CLIP_HISTORY:
+                res = R.drawable.ic_ms_content_paste_search; break;
+            case ID_SELECT_MODE: res = R.drawable.ic_ms_edit_note; break;
+            case ID_SETTINGS: res = R.drawable.ic_ms_settings; break;
+            case ID_FACES:
+                // honest built-in faces panel (no online GIF, no internet)
+                res = R.drawable.ic_ms_sentiment_satisfied; break;
+            case ID_EMOJI: res = R.drawable.ic_ms_add_reaction; break;
+            case ID_DIACRITICS: res = R.drawable.ic_ms_spellcheck; break;
+            case ID_DECORATE: res = R.drawable.ic_ms_auto_awesome; break;
+            case ID_CLIPBOARD: res = R.drawable.ic_ms_assignment; break;
+            case ID_GLOBE: res = R.drawable.ic_ms_globe; break;
+            case ID_LANG_EN: text(c, "En", cx, cy, 16); return;
+            case ID_LANG_AR: text(c, "ع", cx, cy, 19); return;
+            default: return;
         }
+        icons.draw(c, res, cx, cy, dp(23), ink);
     }
 
     private Item itemAt(float x) {

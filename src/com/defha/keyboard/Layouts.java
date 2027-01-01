@@ -197,7 +197,7 @@ public final class Layouts {
     private static Key[] bottomRow(boolean arabic, boolean emailField, String enterLabel,
                                    String spaceLabel) {
         Key sym = fn(arabic ? "؟١٢٣" : "?123", A_SYMBOLS, 1.4f);
-        sym.alternates = new String[]{"⚙ الإعدادات"};
+        sym.alternates = new String[]{"الإعدادات"};
         Key emoji = fn("☺", A_EMOJI, 0.9f);
         Key lang = fn(arabic ? "EN" : "عربي", A_LANG, 1.1f);
         Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 4.6f);
