@@ -15,3 +15,21 @@ Icons used (53): add, add_reaction, assignment, auto_awesome, backspace, bug_rep
 (الأسلوب المستدير) من Google، مستوردة من المستودع الرسمي أعلاه ومحوّلة
 إلى صيغة VectorDrawable، ومستخدمة بموجب رخصة Apache 2.0 (النص الكامل في
 `licenses/Apache-2.0.txt`).
+
+## Word-frequency dictionary (v4.4)
+
+`src/com/defha/keyboard/FreqDict.java` contains frequency-ranked Arabic
+(9,000 words) and English (7,000 words) word lists derived from the
+FrequencyWords project by Hermit Dave
+(https://github.com/hermitdave/FrequencyWords), generated from the
+OpenSubtitles 2018 corpus via OPUS (https://www.opensubtitles.org/).
+The FrequencyWords content is licensed under Creative Commons
+Attribution-ShareAlike 4.0 International (CC BY-SA 4.0,
+https://creativecommons.org/licenses/by-sa/4.0/). This derived list —
+filtered to plain letter words, de-duplicated by normalized form, top
+ranks only — is shared under the same CC BY-SA 4.0 license. The app's
+own code and its hand-written phrases are not covered by this notice.
+
+قائمة الكلمات مرتبة بالتردد في `FreqDict.java` مشتقة من مشروع
+FrequencyWords (Hermit Dave) المولّد من مدونة OpenSubtitles 2018،
+ومحتواه مرخص CC BY-SA 4.0، والقائمة المشتقة هنا بنفس الرخصة مع النسبة.

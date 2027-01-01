@@ -504,52 +504,100 @@ public final class KeyboardView extends View {
                 textPaint);
     }
 
-    private void drawPopup(Canvas canvas) {
-        if (popupKey == null || popupKey.alternates == null) return;
-        String[] alts = popupKey.alternates;
-        float cell = popupCellWidth();
-        float pw = cell * alts.length;
-        float ph = dp(54);
-        float px = popupLeft();
-        float py = popupKey.y - ph - dp(8);
-        if (py < dp(2)) py = popupKey.y + popupKey.h + dp(8);
-        paint.setColor(theme.key);
-        rect.set(px - dp(4), py - dp(4), px + pw + dp(4), py + ph + dp(4));
-        canvas.drawRoundRect(rect, dp(12), dp(12), paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(1));
-        paint.setColor(theme.hint);
-        canvas.drawRoundRect(rect, dp(12), dp(12), paint);
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < alts.length; i++) {
-            float cx = px + cell * i;
-            if (i == popupIndex) {
-                paint.setColor(theme.accent);
-                rect.set(cx + dp(2), py + dp(2), cx + cell - dp(2), py + ph - dp(2));
-                canvas.drawRoundRect(rect, dp(9), dp(9), paint);
-                textPaint.setColor(royal() ? Color.parseColor("#191204") : Color.WHITE);
-            } else {
-                textPaint.setColor(theme.text);
-            }
-            textPaint.setTextSize(dp(alts[i].length() > 2 ? 13 : 20));
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            canvas.drawText(alts[i], cx + cell / 2f,
-                    py + ph / 2f - (fm.ascent + fm.descent) / 2f, textPaint);
-        }
+    // v4.4: long-press popup as a big gold-framed grid (dot-key
+    // diacritics/symbols 8x2, @ domains 2x3, letter alternates one row).
+    private int popupCols() {
+        if (popupKey == null || popupKey.alternates == null) return 1;
+        if (popupKey.popupCols > 0)
+            return Math.min(popupKey.popupCols, popupKey.alternates.length);
+        return popupKey.alternates.length;
+    }
+
+    private int popupRows() {
+        if (popupKey == null || popupKey.alternates == null) return 1;
+        int cols = popupCols();
+        return (popupKey.alternates.length + cols - 1) / cols;
     }
 
     private float popupCellWidth() {
         if (popupKey == null) return dp(46);
-        float cell = Math.max(dp(46), popupKey.w);
-        int n = popupKey.alternates.length;
-        if (cell * n > getWidth() - dp(8)) cell = (getWidth() - dp(8)) / n;
+        int cols = popupCols();
+        float maxCell = cols <= 2 ? dp(170) : dp(52);
+        float cell = Math.min(maxCell, (getWidth() - dp(16)) / cols);
+        if (popupKey.popupCols == 0)
+            cell = Math.max(dp(46), Math.min(cell, Math.max(dp(46), popupKey.w)));
         return cell;
     }
 
+    private float popupCellHeight() {
+        return popupRows() > 1 ? dp(56) : dp(54);
+    }
+
     private float popupLeft() {
-        float pw = popupCellWidth() * popupKey.alternates.length;
-        return clamp(popupKey.x + popupKey.w / 2f - pw / 2f, dp(2),
-                Math.max(dp(2), getWidth() - pw - dp(2)));
+        float pw = popupCellWidth() * popupCols();
+        return clamp(popupKey.x + popupKey.w / 2f - pw / 2f, dp(4),
+                Math.max(dp(4), getWidth() - pw - dp(4)));
+    }
+
+    private float popupTop() {
+        float ph = popupCellHeight() * popupRows();
+        float py = popupKey.y - ph - dp(10);
+        if (py < dp(2)) py = popupKey.y + popupKey.h + dp(10);
+        return py;
+    }
+
+    /** Popup cell index at a point, or -1 when outside the popup. */
+    private int popupIndexAt(float x, float y) {
+        if (popupKey == null || popupKey.alternates == null) return -1;
+        float px = popupLeft(), py = popupTop();
+        float cellW = popupCellWidth(), cellH = popupCellHeight();
+        int col = (int) ((x - px) / cellW);
+        int row = (int) ((y - py) / cellH);
+        if (col < 0 || col >= popupCols() || row < 0 || row >= popupRows())
+            return -1;
+        int idx = row * popupCols() + col;
+        return idx < popupKey.alternates.length ? idx : -1;
+    }
+
+    private void drawPopup(Canvas canvas) {
+        if (popupKey == null || popupKey.alternates == null) return;
+        String[] alts = popupKey.alternates;
+        float cellW = popupCellWidth(), cellH = popupCellHeight();
+        float pw = cellW * popupCols(), ph = cellH * popupRows();
+        float px = popupLeft(), py = popupTop();
+        // gold frame, dark cells — like the reference popup
+        paint.setColor(Color.parseColor("#14100A"));
+        rect.set(px - dp(5), py - dp(5), px + pw + dp(5), py + ph + dp(5));
+        canvas.drawRoundRect(rect, dp(14), dp(14), paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(2.2f));
+        paint.setColor(theme.accent);
+        canvas.drawRoundRect(rect, dp(14), dp(14), paint);
+        paint.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < alts.length; i++) {
+            int col = i % popupCols(), row = i / popupCols();
+            float cx = px + cellW * col, cy = py + cellH * row;
+            paint.setColor(Color.parseColor("#1D180F"));
+            rect.set(cx + dp(2), cy + dp(2), cx + cellW - dp(2), cy + cellH - dp(2));
+            canvas.drawRoundRect(rect, dp(10), dp(10), paint);
+            if (i == popupIndex) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(2f));
+                paint.setColor(theme.accent);
+                canvas.drawRoundRect(rect, dp(10), dp(10), paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            String label = popupKey.altLabels != null
+                    && i < popupKey.altLabels.length
+                    ? popupKey.altLabels[i] : alts[i];
+            textPaint.setColor(theme.text);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(dp(label.length() > 4 ? 16
+                    : label.length() > 2 ? 19 : 23));
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            canvas.drawText(label, cx + cellW / 2f,
+                    cy + cellH / 2f - (fm.ascent + fm.descent) / 2f, textPaint);
+        }
     }
 
     private static float clamp(float v, float lo, float hi) {
@@ -640,9 +688,7 @@ public final class KeyboardView extends View {
                     handler.removeCallbacks(repeatRunnable);
                 }
                 if (popupKey != null) {
-                    float cell = popupCellWidth();
-                    int idx = (int) ((x - popupLeft()) / cell);
-                    idx = Math.max(0, Math.min(popupKey.alternates.length - 1, idx));
+                    int idx = popupIndexAt(x, y);
                     if (idx != popupIndex) { popupIndex = idx; invalidate(); }
                     lastX = x; lastY = y;
                     return true;
@@ -656,7 +702,9 @@ public final class KeyboardView extends View {
                     // and the release writes no space.
                     spaceDragging = true;
                     handler.removeCallbacks(longPressRunnable);
-                    if (!spaceSwipeFired && Math.abs(dx) > dp(48)) {
+                    float density = getResources().getDisplayMetrics().density;
+                    if (Logic.spaceSwipeSwitches(dx / density, dy / density,
+                            spaceSwipeFired)) {
                         spaceSwipeFired = true;
                         if (listener != null) listener.onSpaceSwipeLanguage();
                     }
@@ -710,6 +758,17 @@ public final class KeyboardView extends View {
                 handler.removeCallbacks(longPressRunnable);
                 handler.removeCallbacks(repeatRunnable);
                 boolean cancelled = action == MotionEvent.ACTION_CANCEL;
+                if (!cancelled && popupKey != null
+                        && popupIndexAt(event.getX(), event.getY()) < 0) {
+                    // released outside the popup: close, insert nothing
+                    Layouts.Key key = pressedKey;
+                    popupKey = null;
+                    pressedKey = null;
+                    committedText = null;
+                    invalidate();
+                    if (listener != null) listener.onKeyUp(key);
+                    return true;
+                }
                 if (!cancelled && popupKey != null && popupIndex >= 0
                         && popupIndex < popupKey.alternates.length) {
                     String chosen = popupKey.alternates[popupIndex];

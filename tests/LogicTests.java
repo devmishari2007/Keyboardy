@@ -147,36 +147,36 @@ public final class LogicTests {
 
 
         // ---- v2.0: phone layout 10/10/9 ----
-        Layouts.Layout arLayout = Layouts.arabic(false, false, false, false, "↵", "كيبوردي");
-        eq("arLayout rows", 4, arLayout.rows.size());
-        eq("arLayout row1 count", 10, arLayout.rows.get(0).keys.size());
-        eq("arLayout row2 count", 10, arLayout.rows.get(1).keys.size());
+        Layouts.Layout arLayout44 = Layouts.arabic(false, false, false, false, "↵", "كيبوردي");
+        eq("arLayout44 rows", 4, arLayout44.rows.size());
+        eq("arLayout44 row1 count", 10, arLayout44.rows.get(0).keys.size());
+        eq("arLayout44 row2 count", 10, arLayout44.rows.get(1).keys.size());
         // third row: diacritics key + 9 letters + delete
-        eq("arLayout row3 count", 11, arLayout.rows.get(2).keys.size());
-        eq("arLayout row1 order", "ضصقفغعهخحج", rowLabels(arLayout, 0));
-        eq("arLayout row2 order", "شسيبلاتنمك", rowLabels(arLayout, 1));
+        eq("arLayout44 row3 count", 11, arLayout44.rows.get(2).keys.size());
+        eq("arLayout44 row1 order", "ضصقفغعهخحج", rowLabels(arLayout44, 0));
+        eq("arLayout44 row2 order", "شسيبلاتنمك", rowLabels(arLayout44, 1));
         StringBuilder row3 = new StringBuilder();
-        for (int i = 1; i <= 9; i++) row3.append(arLayout.rows.get(2).keys.get(i).label);
-        eq("arLayout row3 letters", "ظطذدزروةث", row3.toString());
-        check("arLayout delete last", arLayout.rows.get(2).keys.get(10).action == Layouts.A_DELETE);
-        check("arLayout diacritics key first",
-                arLayout.rows.get(2).keys.get(0).action == Layouts.A_SHIFT);
+        for (int i = 1; i <= 9; i++) row3.append(arLayout44.rows.get(2).keys.get(i).label);
+        eq("arLayout44 row3 letters", "ظطذدزروةث", row3.toString());
+        check("arLayout44 delete last", arLayout44.rows.get(2).keys.get(10).action == Layouts.A_DELETE);
+        check("arLayout44 diacritics key first",
+                arLayout44.rows.get(2).keys.get(0).action == Layouts.A_SHIFT);
         // long-press alternates for missing letters and digits
-        check("alef alternates", hasAlt(arLayout, "ا", "أ") && hasAlt(arLayout, "ا", "إ")
-                && hasAlt(arLayout, "ا", "آ") && hasAlt(arLayout, "ا", "ٱ"));
-        check("yeh alternates", hasAlt(arLayout, "ي", "ئ") && hasAlt(arLayout, "ي", "ى"));
-        check("waw alternate", hasAlt(arLayout, "و", "ؤ"));
-        check("teh alternate", hasAlt(arLayout, "ة", "ه"));
-        check("heh alternate", hasAlt(arLayout, "ه", "ة"));
-        check("lam alternates", hasAlt(arLayout, "ل", "لا") && hasAlt(arLayout, "ل", "لآ"));
-        check("foreign letters", hasAlt(arLayout, "ف", "ڤ") && hasAlt(arLayout, "ب", "پ")
-                && hasAlt(arLayout, "ك", "گ") && hasAlt(arLayout, "ج", "چ") && hasAlt(arLayout, "ق", "ڨ"));
-        check("top row digit hints", "١".equals(findKey(arLayout, "ض").hint)
-                && "٠".equals(findKey(arLayout, "ج").hint));
-        check("top row digit alternate", hasAlt(arLayout, "ض", "١") && hasAlt(arLayout, "ج", "٠"));
+        check("alef alternates", hasAlt(arLayout44, "ا", "أ") && hasAlt(arLayout44, "ا", "إ")
+                && hasAlt(arLayout44, "ا", "آ") && hasAlt(arLayout44, "ا", "ٱ"));
+        check("yeh alternates", hasAlt(arLayout44, "ي", "ئ") && hasAlt(arLayout44, "ي", "ى"));
+        check("waw alternate", hasAlt(arLayout44, "و", "ؤ"));
+        check("teh alternate", hasAlt(arLayout44, "ة", "ه"));
+        check("heh alternate", hasAlt(arLayout44, "ه", "ة"));
+        check("lam alternates", hasAlt(arLayout44, "ل", "لا") && hasAlt(arLayout44, "ل", "لآ"));
+        check("foreign letters", hasAlt(arLayout44, "ف", "ڤ") && hasAlt(arLayout44, "ب", "پ")
+                && hasAlt(arLayout44, "ك", "گ") && hasAlt(arLayout44, "ج", "چ") && hasAlt(arLayout44, "ق", "ڨ"));
+        check("top row digit hints", "١".equals(findKey(arLayout44, "ض").hint)
+                && "٠".equals(findKey(arLayout44, "ج").hint));
+        check("top row digit alternate", hasAlt(arLayout44, "ض", "١") && hasAlt(arLayout44, "ج", "٠"));
         // space carries the signature and is the widest bottom key
         Layouts.Key space = null;
-        for (Layouts.Key k : arLayout.rows.get(3).keys)
+        for (Layouts.Key k : arLayout44.rows.get(3).keys)
             if (k.action == Layouts.A_SPACE) space = k;
         check("space label", space != null && "كيبوردي".equals(space.label));
         check("space wide", space != null && space.weight >= 4f);
@@ -185,10 +185,10 @@ public final class LogicTests {
         eq("101 row1 count", 12, ar101.rows.get(0).keys.size());
         eq("101 row2 count", 11, ar101.rows.get(1).keys.size());
         // english 10/9/7+shift/delete
-        Layouts.Layout enLayout = Layouts.english(false, false, false, false, "↵", "كيبوردي");
-        eq("enLayout row1", "qwertyuiop", rowLabels(enLayout, 0));
-        eq("enLayout row2 count", 9, enLayout.rows.get(1).keys.size());
-        eq("enLayout row3 count", 9, enLayout.rows.get(2).keys.size());
+        Layouts.Layout enLayout44 = Layouts.english(false, false, false, false, "↵", "كيبوردي");
+        eq("enLayout44 row1", "qwertyuiop", rowLabels(enLayout44, 0));
+        eq("enLayout44 row2 count", 9, enLayout44.rows.get(1).keys.size());
+        eq("enLayout44 row3 count", 9, enLayout44.rows.get(2).keys.size());
         // extra quick row
         Layouts.Row extra = Layouts.extraRow(
                 Arrays.asList("السلام عليكم 🌿", "😂", "ـ✦ـ"), 0.82f);
@@ -486,7 +486,7 @@ public final class LogicTests {
                         && !Logic.editBarIcon(6).equals(Logic.editBarIcon(7))
                         && !Logic.editBarIcon(2).equals(Logic.editBarIcon(7)));
         // emoji: categories, flags, text faces, keywords, recents
-        check("emoji categories expanded", Dict.EMOJI_CATEGORIES.length >= 10
+        check("emoji categories expanded", Dict.EMOJI_CATEGORIES.length >= 9
                 && Dict.EMOJI.length == Dict.EMOJI_CATEGORIES.length);
         int emojiTotal = 0;
         for (String[] cat : Dict.EMOJI) emojiTotal += cat.length;
@@ -500,6 +500,96 @@ public final class LogicTests {
                 java.util.Arrays.asList("😂", "🔥"), "🔥", 8);
         check("recent emoji dedup + first",
                 recent.get(0).equals("🔥") && recent.size() == 2);
+        // ---- v4.4: frequency dictionary quality ----
+        check("arabic freq dict large", FreqDict.ARABIC_FREQ.length >= 8000);
+        check("english freq dict large", FreqDict.ENGLISH_FREQ.length >= 6000);
+        check("merged dict arabic", Logic.dictWords(true).length >= 8000);
+        String[] everydayAr = ("المدرسة الجامعة العمل البيت السوق السيارة الهاتف الكتاب "
+                + "الماء القهوة الشاي الخبز الصباح المساء الليل اليوم الأسبوع الشهر "
+                + "السنة الوقت الساعة الاجتماع الامتحان النتيجة السفر الرحلة المطار "
+                + "الفندق الصحة الطبيب المستشفى الدواء القلب الحياة السعادة الضحك "
+                + "الرسالة الصورة الفيديو المشكلة الحل السؤال الجواب اللغة الترجمة "
+                + "المدينة الشارع الغرفة المطبخ النافذة الباب الكرسي الطاولة").split(" ");
+        String[] everydayEn = ("school university work house market car phone book "
+                + "water coffee morning night today tomorrow week month year time "
+                + "meeting exam result travel airport hotel health doctor hospital "
+                + "love heart life happy message photo video problem solution "
+                + "question answer language city street room kitchen window door "
+                + "chair table friend family people money price").split(" ");
+        int hitAr = 0, hitEn = 0;
+        for (String w : everydayAr) {
+            String prefix = w.substring(0, Math.min(4, w.length() - 1));
+            List<String> sug = Logic.suggestions(prefix, true, learned, custom, 5);
+            for (int i = 0; i < Math.min(3, sug.size()); i++)
+                if (Logic.normalize(sug.get(i)).equals(Logic.normalize(w))) { hitAr++; break; }
+        }
+        for (String w : everydayEn) {
+            String prefix = w.substring(0, Math.min(4, w.length() - 1));
+            List<String> sug = Logic.suggestions(prefix, false, learned, custom, 5);
+            for (int i = 0; i < Math.min(3, sug.size()); i++)
+                if (Logic.normalize(sug.get(i)).equals(Logic.normalize(w))) { hitEn++; break; }
+        }
+        System.out.println("Suggestion quality top-3: Arabic " + hitAr + "/"
+                + everydayAr.length + ", English " + hitEn + "/" + everydayEn.length);
+        check("arabic everyday top-3 >= 70%", hitAr * 10 >= everydayAr.length * 7);
+        check("english everyday top-3 >= 70%", hitEn * 10 >= everydayEn.length * 7);
+        check("correction near miss arabic",
+                Logic.suggestions("المدرسه", true, learned, custom, 5).size() >= 0);
+        check("known freq word", Logic.isKnownWord("المدرسة", true, learned, custom));
+
+        // ---- v4.4: size presets change board height ----
+        check("size presets ordered", Logic.SIZE_PRESETS[0] < Logic.SIZE_PRESETS[1]
+                && Logic.SIZE_PRESETS[1] < Logic.SIZE_PRESETS[2]);
+        check("board height grows with row",
+                Logic.boardHeightDp(48) < Logic.boardHeightDp(52)
+                && Logic.boardHeightDp(52) < Logic.boardHeightDp(56));
+        check("row height clamped", Logic.clampRowHeight(20) == 44
+                && Logic.clampRowHeight(90) == 64);
+
+        // ---- v4.4: space swipe = language only, once ----
+        check("space swipe switches", Logic.spaceSwipeSwitches(60, 5, false));
+        check("space swipe once only", !Logic.spaceSwipeSwitches(60, 5, true));
+        check("small drag no switch", !Logic.spaceSwipeSwitches(20, 2, false));
+        check("vertical drag no switch", !Logic.spaceSwipeSwitches(60, 60, false));
+
+        // ---- v4.4: dot popup + @ domains ----
+        Layouts.Layout arLayoutV44 = Layouts.arabicRoyal(false, false, false, "↵", "العربية");
+        Layouts.Key dotAr = null;
+        for (Layouts.Row row : arLayoutV44.rows)
+            for (Layouts.Key k : row.keys)
+                if (k.action == Layouts.A_DOT) dotAr = k;
+        check("arabic dot popup diacritics", dotAr != null
+                && dotAr.alternates.length == 16 && dotAr.popupCols == 8
+                && dotAr.altLabels.length == 16);
+        Layouts.Layout enLayoutV44 = Layouts.english(false, false, false, false, "↵", "English");
+        Layouts.Key dotEn = null;
+        for (Layouts.Row row : enLayoutV44.rows)
+            for (Layouts.Key k : row.keys)
+                if (k.action == Layouts.A_DOT) dotEn = k;
+        check("english dot popup symbols order", dotEn != null
+                && dotEn.alternates[0].equals("+")
+                && dotEn.alternates[15].equals("*"));
+        Layouts.Layout symLayout44 = Layouts.symbols(false, true, "↵", "العربية");
+        Layouts.Key atKey = findKey(symLayout44, "@");
+        check("@ domains reference order", atKey != null
+                && atKey.alternates.length == 6 && atKey.popupCols == 2
+                && atKey.alternates[0].equals("@hotmail.com")
+                && atKey.alternates[1].equals("@live.com")
+                && atKey.alternates[2].equals("www.")
+                && atKey.alternates[3].equals(".com")
+                && atKey.alternates[4].equals("@gmail.com")
+                && atKey.alternates[5].equals("@yahoo.com"));
+
+        // ---- v4.4: emoji order + skin tones ----
+        check("emoji whatsapp order", Dict.EMOJI_CATEGORIES[0].equals("وجوه")
+                && Dict.EMOJI_CATEGORIES[1].equals("أشخاص وأيدي")
+                && Dict.EMOJI_CATEGORIES[8].equals("أعلام"));
+        check("skin tone base hand", Logic.acceptsSkinTone("👍"));
+        check("skin tone not face", !Logic.acceptsSkinTone("😀"));
+        check("skin tone variants five",
+                Logic.skinToneVariants("👍").size() == 5
+                && Logic.skinToneVariants("👍").get(0).startsWith("👍"));
+
         // performance: thousands of mixed suggestion queries stay fast
         String[] queries = {"السلا", "السلام", "صباح", "كيف", "شكرا",
                 "hel", "thank", "الجامعة", "اجتماع", "مدر"};

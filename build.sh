@@ -19,9 +19,9 @@ if [ -x "$HOME/workspace/android-toolchain/jdk/bin/java" ]; then
 fi
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
-OUT="${1:-$HOME/workspace/goals/goal-5/files/Keyboard-v4.3.apk}"
-VERSION_CODE="${VERSION_CODE:-9}"
-VERSION_NAME="${VERSION_NAME:-4.3}"
+OUT="${1:-$HOME/workspace/goals/goal-5/files/Keyboard-v4.4.apk}"
+VERSION_CODE="${VERSION_CODE:-10}"
+VERSION_NAME="${VERSION_NAME:-4.4}"
 
 mkdir -p build/classes build/gen build/dex "$(dirname "$OUT")"
 rm -rf build/classes build/dex

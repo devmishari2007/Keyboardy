@@ -1,5 +1,15 @@
 # سجل التغييرات / Changelog
 
+## v4.4
+- تلميحات بقاموس تردد حقيقي: 9,000 كلمة عربية و7,000 إنجليزية مرتبة بالتردد من FrequencyWords/OpenSubtitles 2018 (CC BY-SA 4.0، انظر NOTICE.md) فوق كلمات التطبيق وعباراته، بفهرس بادئات وتصحيح قريب وإكمال جملة وتعلّم محلي. جودة مقاسة: المقصودة ضمن أول 3 في 49/53 عربية يومية و51/52 إنجليزية؛ سرعة نحو 33 ميكروثانية/استعلام.
+- Frequency-dictionary suggestions: 9,000 Arabic + 7,000 English frequency-ranked words from FrequencyWords/OpenSubtitles 2018 (CC BY-SA 4.0, see NOTICE.md) over the app's own words/phrases, prefix-indexed with near-miss correction, sentence completion and local learning. Measured: intended word in top 3 for 49/53 everyday Arabic and 51/52 English words; ~33 µs/query.
+- إيموجي بنظام واتساب العالمي: تبويبات سفلية (الأخيرة، وجوه، أشخاص وأيدي، طبيعة، طعام، أنشطة، سفر، أشياء، رموز، أعلام، وجوه نصية)، بحث عربي، ألوان بشرة بالضغط المطول، حذف ورجوع بمكانهما.
+- WhatsApp-style emoji system: bottom tabs (recent, faces, people & hands, nature, food, activities, travel, objects, symbols, flags, text faces), Arabic search, long-press skin tones, delete/back in their usual places.
+- حجم أصغر افتراضيًا (52dp) وأحجام صغير/متوسط/كبير 48/52/56 مع ضبط دقيق يطبق فورًا على كل اللوحات. إلغاء إيماءات السحب المحركة للشاشة افتراضيًا؛ سحب المسافة يبدّل اللغة مرة واحدة فقط، لا مؤشر ولا حركة ولا مسافة زائدة، واليد الواحدة إعداد صريح فقط.
+- Smaller default size (52dp) with small/medium/large presets 48/52/56 and fine adjustment applied instantly to every panel. Screen-moving swipe gestures off by default; space swipe switches language exactly once — no cursor, no movement, no extra space; one-handed is an explicit settings choice only.
+- ضغط مطول على النقطة قرب الإنتر: نافذة ذهبية كبيرة بتشكيل عربي كامل على دوائر منقطة، أو رموز إنجليزية بترتيب المرجع (+ ' " / ( ) _ # & ~ : - ! ? @ *). ضغط مطول على @: النطاقات بترتيب المرجع (@hotmail.com، @live.com، www.، .com، @gmail.com، @yahoo.com). الإفلات خارج النافذة يغلقها دون إدراج.
+- Long-press the dot near Enter: big gold popup with full Arabic diacritics on dotted circles, or English symbols in the reference order. Long-press @: mail domains in the reference order. Releasing outside closes without inserting.
+
 ## v4.3
 - أيقونات شريط التحرير مميزة فورًا وكلها Material Symbols مستوردة رسميًا: إغلاق X داخل دائرة، تحديد مستطيل متقطع، نسخ مربعان متداخلان، قص مقص، لصق مربعان عليهما + (`library_add` مثل مرجع المستخدم)، حافظة لوح بقائمة، تحرير قلم على لوح؛ ونفس التمييز في بلاطات الأدوات. النسخ/القص يؤكدان بوميض ذهبي وتسمية «تم النسخ ✓» وبضغطة واحدة.
 - Edit-toolbar icons are now unmistakable, all officially imported Material Symbols: X-in-circle close, dashed-rectangle select, two-squares copy, scissors cut, squares-with-+ paste (`library_add`, like the user's reference), board-with-list clipboard, pencil-on-board edit; same distinction in the tools tiles. Copy/cut confirm with a gold flash and a “تم النسخ ✓” label in one tap.

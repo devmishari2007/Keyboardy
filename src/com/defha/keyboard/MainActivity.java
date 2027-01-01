@@ -693,10 +693,10 @@ public final class MainActivity extends Activity {
     private void buildGestures() {
         LinearLayout c = card();
         label(c, "اسحب على الكيبورد نفسه لتنفيذ الإجراء", 14, MUTED, false);
-        choiceRow(c, "سحب لليسار", Prefs.GESTURE_LEFT, Prefs.GESTURE_NAMES, 1);
-        choiceRow(c, "سحب لليمين", Prefs.GESTURE_RIGHT, Prefs.GESTURE_NAMES, 2);
-        choiceRow(c, "سحب للأعلى", Prefs.GESTURE_UP, Prefs.GESTURE_NAMES, 4);
-        choiceRow(c, "سحب للأسفل", Prefs.GESTURE_DOWN, Prefs.GESTURE_NAMES, 3);
+        choiceRow(c, "سحب لليسار", Prefs.GESTURE_LEFT, Prefs.GESTURE_NAMES, 0);
+        choiceRow(c, "سحب لليمين", Prefs.GESTURE_RIGHT, Prefs.GESTURE_NAMES, 0);
+        choiceRow(c, "سحب للأعلى", Prefs.GESTURE_UP, Prefs.GESTURE_NAMES, 0);
+        choiceRow(c, "سحب للأسفل", Prefs.GESTURE_DOWN, Prefs.GESTURE_NAMES, 0);
         sliderRow(c, "حساسية السحب", Prefs.GESTURE_SENSITIVITY, 50, 200, 100, "%");
         label(c, "سحب المسافة يمينًا أو يسارًا يبدّل اللغة بين العربية وEnglish "
                 + "(مرة واحدة لكل سحبة، وبلا كتابة مسافة). تحريك المؤشر من "
@@ -887,7 +887,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout size = card();
         label(size, "مقاسات اللوحة", 16, TEXT, true);
-        sliderRow(size, "ارتفاع صف المفاتيح", Prefs.ROW_HEIGHT_DP, 44, 68,
+        sliderRow(size, "ارتفاع صف المفاتيح (صغير 48 • متوسط 52 • كبير 56)", Prefs.ROW_HEIGHT_DP, 44, 64,
                 prefs.rowHeightDp(), "dp");
         sliderRow(size, "فجوة أفقية", Prefs.GAP_H, 0, 10, prefs.gapHDp(), "");
         sliderRow(size, "فجوة عمودية", Prefs.GAP_V, 0, 12, prefs.gapVDp(), "");

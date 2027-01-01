@@ -9,6 +9,7 @@ mkdir -p build/test-classes
 javac -encoding UTF-8 -d build/test-classes \
   src/com/defha/keyboard/MiniJson.java \
   src/com/defha/keyboard/Dict.java \
+  src/com/defha/keyboard/FreqDict.java \
   src/com/defha/keyboard/Logic.java \
   src/com/defha/keyboard/Layouts.java \
   src/com/defha/keyboard/Decorate.java \

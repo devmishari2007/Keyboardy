@@ -33,7 +33,9 @@ public final class Layouts {
         public String text;          // committed text for A_CHAR
         public int action = A_CHAR;
         public float weight = 1f;
-        public String[] alternates;  // long-press choices
+        public String[] alternates;  // long-press choices (inserted values)
+        public String[] altLabels;   // optional popup labels (diacritics)
+        public int popupCols;        // 0 = single row; >0 = grid columns
         public String hint;          // small corner label
         public boolean func;         // function-key styling
         public boolean accent;       // accent styling (enter / active shift)
@@ -123,6 +125,15 @@ public final class Layouts {
         space.func = false;
         Key dot = k(".").w(0.8f);
         dot.action = A_DOT;
+        // v4.4: long-press on the dot near Enter opens a big gold
+        // popup — Arabic diacritics, English symbols (reference order)
+        if (arabic) {
+            dot.alternates = Logic.DOT_VALUES_AR;
+            dot.altLabels = Logic.DOT_LABELS_AR;
+        } else {
+            dot.alternates = Logic.DOT_VALUES_EN;
+        }
+        dot.popupCols = 8;
         Key enter = fn(enterLabel, A_ENTER, 1.55f).gold();
         enter.accent = true;
         return new Key[]{first, num, globe, comma, space, dot, enter};
@@ -326,7 +337,10 @@ public final class Layouts {
                     k("٠").alt("0"));
             l.row(k("۞"), k("ﷲ"), k("الله"), k("♛"), k("♥"), k("•"),
                     k("%").alt("٪"), k("«"), k("»"), k("~"));
-            l.row(k("@"), k("#"), k("$").alt("﷼", "د.ك"), k("_"),
+            Key at = k("@");
+            at.alternates = Logic.DOMAIN_ALTERNATES;
+            at.popupCols = 2;
+            l.row(at, k("#"), k("$").alt("﷼", "د.ك"), k("_"),
                     k("&"), k("-").alt("–", "—"), k("+"),
                     k("("), k(")"), k("/").alt("\\"));
             l.row(fn(">\\=", A_SYMBOLS2, 1.4f).gold(),

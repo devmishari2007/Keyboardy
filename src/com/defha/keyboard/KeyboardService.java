@@ -103,6 +103,7 @@ public final class KeyboardService extends InputMethodService
     private int selEnd = -1;
     private int emojiCategory = 1; // 0 recent, 1..N categories, N+1 text faces
     private String emojiKeyword = null; // Arabic keyword chip filter
+    private String emojiToneBase = null; // long-pressed emoji awaiting tone
     private String settingsPage = null;   // null = settings tile grid
     private int clipTab = 0;              // 0 history,1 used,2 decorated,3 favourites
     private String clipMenuItem = null;   // item with its action row open
@@ -492,14 +493,8 @@ public final class KeyboardService extends InputMethodService
         }
         // optional quick rows above the letters (phrases / emoji / decor)
         if (mode == MODE_LETTERS) addExtraRows(layout);
-        // long-press on '.' offers the editable common domains
-        List<String> domains = prefs.domains();
-        if (!domains.isEmpty()) {
-            for (Layouts.Row row : layout.rows)
-                for (Layouts.Key k : row.keys)
-                    if (k.action == Layouts.A_DOT)
-                        k.alternates = domains.toArray(new String[0]);
-        }
+        // v4.4: dot long-press = diacritics/symbols popup (Layouts);
+        // @ long-press = mail domains. Nothing overwrites them here.
         keyboardView.configure(layout, theme, prefs, loadBgBitmap());
         boolean panel = mode == MODE_EMOJI || mode == MODE_PHRASES
                 || mode == MODE_TOOLS || mode == MODE_SETTINGS
@@ -533,11 +528,11 @@ public final class KeyboardService extends InputMethodService
                 emojiPanel.getLayoutParams();
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        int boardDp = Math.round(prefs.rowHeightDp() * (3f + Layouts.BOTTOM_FACTOR));
+        int boardDp = Logic.boardHeightDp(prefs.rowHeightDp());
         if (mode == MODE_SETTINGS || mode == MODE_CLIPBOARD || mode == MODE_CALC)
-            panelLp.height = dp(landscape ? 240 : 356);
+            panelLp.height = dp(landscape ? 240 : boardDp + 140);
         else if (mode == MODE_NUMPAD)
-            panelLp.height = dp(landscape ? 200 : 252);
+            panelLp.height = dp(landscape ? 200 : boardDp + 46);
         else
             panelLp.height = dp(landscape ? 170 : boardDp);
         emojiPanel.setLayoutParams(panelLp);
@@ -1175,32 +1170,6 @@ public final class KeyboardService extends InputMethodService
         if (emojiCategory < 0 || emojiCategory > textFacesTab)
             emojiCategory = 1;
 
-        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
-        tabsScroll.setHorizontalScrollBarEnabled(false);
-        tabsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = new String[Dict.EMOJI_CATEGORIES.length + 2];
-        names[0] = "الأخيرة";
-        System.arraycopy(Dict.EMOJI_CATEGORIES, 0, names, 1,
-                Dict.EMOJI_CATEGORIES.length);
-        names[textFacesTab] = "وجوه نصية";
-        for (int i = 0; i < names.length; i++) {
-            boolean active = emojiKeyword == null && i == emojiCategory;
-            Button tab = stripButton(names[i],
-                    active ? theme.accent : theme.suggestText, active);
-            final int idx = i;
-            tab.setOnClickListener(v -> {
-                emojiCategory = idx;
-                emojiKeyword = null;
-                refreshKeyboard();
-            });
-            tabs.addView(tab);
-        }
-        tabsScroll.addView(tabs);
-        emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
-
         // Arabic keyword search chips
         HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
         chipsScroll.setHorizontalScrollBarEnabled(false);
@@ -1223,6 +1192,31 @@ public final class KeyboardService extends InputMethodService
         chipsScroll.addView(chips);
         emojiPanel.addView(chipsScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+
+        if (emojiToneBase != null) {
+            LinearLayout tones = new LinearLayout(this);
+            tones.setOrientation(LinearLayout.HORIZONTAL);
+            tones.setGravity(Gravity.CENTER);
+            for (String variant : Logic.skinToneVariants(emojiToneBase)) {
+                final String item = variant;
+                Button tb = new Button(this);
+                tb.setText(item);
+                tb.setTextSize(26);
+                tb.setBackgroundColor(Color.TRANSPARENT);
+                tb.setMinHeight(dp(52));
+                tb.setOnClickListener(v -> {
+                    feedback();
+                    commitRaw(item);
+                    prefs.saveRecentEmoji(Logic.recentEmojiAdd(
+                            prefs.recentEmoji(), item, 32));
+                    emojiToneBase = null;
+                    refreshKeyboard();
+                });
+                tones.addView(tb, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            }
+            emojiPanel.addView(tones, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+        }
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
@@ -1249,11 +1243,11 @@ public final class KeyboardService extends InputMethodService
                 final String item = items.get(j);
                 Button b = new Button(this);
                 b.setText(item);
-                b.setTextSize(textFaces || item.length() > 4 ? 14 : 22);
+                b.setTextSize(textFaces || item.length() > 4 ? 14 : 25);
                 b.setTextColor(theme.text);
                 b.setBackgroundColor(Color.TRANSPARENT);
                 b.setAllCaps(false);
-                b.setMinHeight(dp(46));
+                b.setMinHeight(dp(50));
                 b.setPadding(0, dp(6), 0, dp(6));
                 b.setOnClickListener(v -> {
                     feedback();
@@ -1261,6 +1255,14 @@ public final class KeyboardService extends InputMethodService
                     prefs.saveRecentEmoji(Logic.recentEmojiAdd(
                             prefs.recentEmoji(), item, 32));
                 });
+                if (Logic.acceptsSkinTone(item)) {
+                    b.setOnLongClickListener(v -> {
+                        feedback();
+                        emojiToneBase = item;
+                        refreshKeyboard();
+                        return true;
+                    });
+                }
                 row.addView(b, new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             }
@@ -1269,6 +1271,39 @@ public final class KeyboardService extends InputMethodService
         scroll.addView(grid);
         emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // v4.4: category tabs at the bottom in the universal order
+        // (recent, faces, people, nature, food, activities, travel,
+        // objects, symbols, flags, text faces), glyph + Arabic label.
+        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = new String[Dict.EMOJI_CATEGORIES.length + 2];
+        names[0] = "الأخيرة";
+        System.arraycopy(Dict.EMOJI_CATEGORIES, 0, names, 1,
+                Dict.EMOJI_CATEGORIES.length);
+        names[textFacesTab] = "وجوه نصية";
+        for (int i = 0; i < names.length; i++) {
+            boolean active = emojiKeyword == null && i == emojiCategory;
+            String glyph = i < Dict.EMOJI_TAB_GLYPHS.length
+                    ? Dict.EMOJI_TAB_GLYPHS[i] : "";
+            Button tab = stripButton(glyph + " " + names[i],
+                    active ? theme.accent : theme.suggestText, active);
+            tab.setTextSize(13);
+            final int idx = i;
+            tab.setOnClickListener(v -> {
+                emojiCategory = idx;
+                emojiKeyword = null;
+                emojiToneBase = null;
+                refreshKeyboard();
+            });
+            tabs.addView(tab);
+        }
+        tabsScroll.addView(tabs);
+        emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
@@ -1838,10 +1873,10 @@ public final class KeyboardService extends InputMethodService
     @Override public void onGesture(int direction) {
         int action;
         switch (direction) {
-            case 0: action = prefs.getInt(Prefs.GESTURE_LEFT, 1); break;
-            case 1: action = prefs.getInt(Prefs.GESTURE_RIGHT, 2); break;
-            case 2: action = prefs.getInt(Prefs.GESTURE_UP, 4); break;
-            default: action = prefs.getInt(Prefs.GESTURE_DOWN, 3); break;
+            case 0: action = prefs.getInt(Prefs.GESTURE_LEFT, 0); break;
+            case 1: action = prefs.getInt(Prefs.GESTURE_RIGHT, 0); break;
+            case 2: action = prefs.getInt(Prefs.GESTURE_UP, 0); break;
+            default: action = prefs.getInt(Prefs.GESTURE_DOWN, 0); break;
         }
         feedback();
         switch (action) {
@@ -2444,8 +2479,19 @@ public final class KeyboardService extends InputMethodService
             }
             case "size": {
                 body = settingsBody(theme, "حجم لوحة المفاتيح");
-                stepperRow(body, theme, "ارتفاع الصف", Prefs.ROW_HEIGHT_DP,
-                        56, 44, 68, 2, "dp");
+                for (int i = 0; i < Logic.SIZE_PRESETS.length; i++) {
+                    final int preset = Logic.SIZE_PRESETS[i];
+                    settingRow(body, theme,
+                            Logic.SIZE_PRESET_NAMES[i] + "  •  " + preset + "dp",
+                            prefs.rowHeightDp() == preset ? "الحالي ✓" : null,
+                            v -> {
+                                feedback();
+                                prefs.putInt(Prefs.ROW_HEIGHT_DP, preset);
+                                refreshKeyboard();
+                            });
+                }
+                stepperRow(body, theme, "ضبط دقيق لارتفاع الصف",
+                        Prefs.ROW_HEIGHT_DP, 52, 44, 64, 1, "dp");
                 stepperRow(body, theme, "فجوات أفقية", Prefs.GAP_H,
                         4, 0, 10, 1, "dp");
                 stepperRow(body, theme, "فجوات عمودية", Prefs.GAP_V,

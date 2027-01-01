@@ -24,16 +24,35 @@ public final class Logic {
             G_FIRST_SUGGESTION = 8, G_CAPS = 9, G_PHRASES = 10, G_DECORATE = 11,
             G_CLIPBOARD = 12;
 
-    // normalized built-in dictionaries, computed once (not per keystroke)
+    // v4.4: built-in everyday words first (greetings/phrases the user
+    // actually types), then the FrequencyWords frequency list
+    // (OpenSubtitles 2018, CC BY-SA 4.0 — see FreqDict/NOTICE.md),
+    // de-duplicated by normalized form. Order = rank.
+    private static String[] dictArabic;
+    private static String[] dictEnglish;
     private static String[] normArabic;
     private static String[] normEnglish;
 
+    public static String[] dictWords(boolean arabic) {
+        if (arabic && dictArabic != null) return dictArabic;
+        if (!arabic && dictEnglish != null) return dictEnglish;
+        String[] head = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] freq = arabic ? FreqDict.ARABIC_FREQ : FreqDict.ENGLISH_FREQ;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<String> out = new ArrayList<>(head.length + freq.length);
+        for (String w : head) if (seen.add(normalize(w))) out.add(w);
+        for (String w : freq) if (seen.add(normalize(w))) out.add(w);
+        String[] arr = out.toArray(new String[0]);
+        if (arabic) dictArabic = arr; else dictEnglish = arr;
+        return arr;
+    }
+
     private static String[] normalizedDict(boolean arabic) {
         if (arabic) {
-            if (normArabic == null) normArabic = normalizeAll(Dict.ARABIC);
+            if (normArabic == null) normArabic = normalizeAll(dictWords(true));
             return normArabic;
         }
-        if (normEnglish == null) normEnglish = normalizeAll(Dict.ENGLISH);
+        if (normEnglish == null) normEnglish = normalizeAll(dictWords(false));
         return normEnglish;
     }
 
@@ -71,7 +90,7 @@ public final class Logic {
                 String prefix = nw.substring(0, len);
                 List<Integer> hits = index.get(prefix);
                 if (hits == null) { hits = new ArrayList<>(); index.put(prefix, hits); }
-                if (hits.size() < 24) hits.add(i); // dictionary order = rank
+                if (hits.size() < 40) hits.add(i); // dictionary order = rank
             }
         }
         if (arabic) { prefixArabic = index; firstArabic = first; knownArabic = known; }
@@ -172,7 +191,7 @@ public final class Logic {
                     putMin(scored, w, 1.0 + nw.length() * 0.001);
             }
         }
-        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] dict = dictWords(arabic);
         String[] ndict = normalizedDict(arabic);
         List<Integer> hits = prefixIndex(arabic).get(norm);
         if (hits != null) {
@@ -181,7 +200,7 @@ public final class Logic {
                 if (w.equals(typed)) continue;
                 String nw = ndict[i];
                 if (nw.length() > norm.length())
-                    putMin(scored, w, 2.0 + i * 0.0001 + nw.length() * 0.001);
+                    putMin(scored, w, 2.0 + Math.log10(i + 10) * 0.05 + nw.length() * 0.001);
             }
         }
         // corrections (only when the typed word is not itself a known word)
@@ -218,7 +237,7 @@ public final class Logic {
         Map<Character, List<Integer>> first = arabic ? firstArabic : firstEnglish;
         List<Integer> candidates = first.get(normTyped.charAt(0));
         if (candidates == null) return;
-        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] dict = dictWords(arabic);
         String[] ndict = normalizedDict(arabic);
         int maxDist = normTyped.length() <= 4 ? 1 : 2;
         for (int i : candidates) {
@@ -269,7 +288,7 @@ public final class Logic {
         int maxDist = norm.length() <= 4 ? 1 : 2;
         String best = null;
         int bestDist = maxDist + 1;
-        String[] dict = arabic ? Dict.ARABIC : Dict.ENGLISH;
+        String[] dict = dictWords(arabic);
         String[] ndict = normalizedDict(arabic);
         prefixIndex(arabic);
         List<Integer> candidates = (arabic ? firstArabic : firstEnglish)
@@ -879,6 +898,89 @@ public final class Logic {
                 return out;
             }
         }
+        return out;
+    }
+
+    // ---------- v4.4: size, gestures, shortcut popups, emoji tones ----------
+
+    /** Keyboard size presets (row height dp): small / medium / large.
+     *  Medium (52) is the v4.4 default — a little smaller than v4.3. */
+    public static final int[] SIZE_PRESETS = {48, 52, 56};
+    public static final String[] SIZE_PRESET_NAMES = {"صغير", "متوسط", "كبير"};
+
+    public static int clampRowHeight(int dp) {
+        return Math.max(44, Math.min(64, dp));
+    }
+
+    /** Board height in dp for a row height: 3 letter rows + bottom row. */
+    public static int boardHeightDp(int rowDp) {
+        return Math.round(clampRowHeight(rowDp) * (3f + 54f / 56f));
+    }
+
+    /** Space-bar swipe decision: a clear horizontal swipe switches the
+     *  language exactly once; anything else does nothing. It never
+     *  moves the cursor, the keyboard, or writes a space. */
+    public static boolean spaceSwipeSwitches(float dxDp, float dyDp,
+                                             boolean alreadyFired) {
+        return !alreadyFired && Math.abs(dxDp) > 48
+                && Math.abs(dxDp) > Math.abs(dyDp) * 1.5f;
+    }
+
+    /** Long-press popup for the dot key near Enter, Arabic: full
+     *  diacritics (values are the combining marks; labels show them
+     *  on a dotted circle). Order follows the reference screenshot. */
+    public static final String[] DOT_VALUES_AR = {
+        "\u064B", "\u064C", "\u064D", "\u064E", "\u064F", "\u0650",
+        "\u0651", "\u0652", "\u0653", "\u0654", "\u0655", "\u0670",
+        "\u0640", "\u0671", "\u0622", "\u0623"
+    };
+    public static final String[] DOT_LABELS_AR = {
+        "\u25CC\u064B", "\u25CC\u064C", "\u25CC\u064D", "\u25CC\u064E",
+        "\u25CC\u064F", "\u25CC\u0650", "\u25CC\u0651", "\u25CC\u0652",
+        "\u25CC\u0653", "\u25CC\u0654", "\u25CC\u0655", "\u25CC\u0670",
+        "\u0640", "\u0671", "\u0622", "\u0623"
+    };
+
+    /** Long-press popup for the dot key, English: symbols in the
+     *  reference screenshot's order. */
+    public static final String[] DOT_VALUES_EN = {
+        "+", "'", "\"", "/", "(", ")", "_", "#",
+        "&", "~", ":", "-", "!", "?", "@", "*"
+    };
+
+    /** Long-press on @: mail domains in the reference order. */
+    public static final String[] DOMAIN_ALTERNATES = {
+        "@hotmail.com", "@live.com", "www.", ".com",
+        "@gmail.com", "@yahoo.com"
+    };
+
+    private static final String[] SKIN_TONES = {
+        "\uD83C\uDFFB", "\uD83C\uDFFC", "\uD83C\uDFFD",
+        "\uD83C\uDFFE", "\uD83C\uDFFF"
+    };
+
+    /** True for people/hand emoji that accept a skin-tone modifier. */
+    public static boolean acceptsSkinTone(String emoji) {
+        if (emoji == null || emoji.length() == 0) return false;
+        int cp = emoji.codePointAt(0);
+        return (cp >= 0x1F446 && cp <= 0x1F450)   // hands
+                || (cp >= 0x1F466 && cp <= 0x1F487) // person roles
+                || (cp >= 0x1F645 && cp <= 0x1F64F) // person gestures
+                || (cp >= 0x1F9D1 && cp <= 0x1F9DD) // people / fantasy
+                || cp == 0x270B || cp == 0x270C || cp == 0x261D
+                || cp == 0x1F918 || cp == 0x1F919 || cp == 0x1F91A
+                || cp == 0x1F91B || cp == 0x1F91C || cp == 0x1F91D
+                || cp == 0x1F932 || cp == 0x1F933 || cp == 0x1F9D0;
+    }
+
+    /** The five skin-tone variants of an emoji (base + modifier). */
+    public static List<String> skinToneVariants(String emoji) {
+        List<String> out = new ArrayList<>();
+        if (emoji == null) return out;
+        String base = emoji.replace("\uFE0F", "");
+        // strip an existing tone modifier if present
+        for (String tone : SKIN_TONES) base = base.replace(tone, "");
+        for (String tone : SKIN_TONES) out.add(base + tone);
         return out;
     }
 

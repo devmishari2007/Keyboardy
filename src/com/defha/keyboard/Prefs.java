@@ -38,6 +38,7 @@ public final class Prefs {
     public static final String AR_LAYOUT = "ar_layout";         // 0 phone 10/10/9, 1 Arabic-101, 2 v3.0 11/11/10
     public static final String V3_MIGRATED = "v3_migrated";     // one-time v3.0 defaults
     public static final String V4_MIGRATED = "v4_migrated";     // one-time v4.0 proportions
+    public static final String V44_MIGRATED = "v44_migrated";   // one-time v4.4 size/gestures
     public static final String ROW_HEIGHT_DP = "row_height_dp"; // 44..68
     public static final String GAP_H = "gap_h";                 // dp 0..10
     public static final String GAP_V = "gap_v";                 // dp 0..12
@@ -137,6 +138,7 @@ public final class Prefs {
         sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         migrateV3();
         migrateV4();
+        migrateV44();
     }
 
     /** One-time v4.0 proportions on update: a real keyboard is one top
@@ -156,6 +158,26 @@ public final class Prefs {
                 .putInt(BOARD_MODE, 0)
                 .putBoolean(SPACE_CURSOR, false)
                 .putBoolean(V4_MIGRATED, true)
+                .apply();
+    }
+
+    /** One-time v4.4 corrections on update: the keyboard was a bit
+     *  big and swipe gestures moved things strangely. Default row
+     *  height drops 56 -> 52dp (only if still at the old default),
+     *  every swipe gesture turns off, the board returns to full
+     *  width, and space-cursor/arrows are off. Space swipe still
+     *  switches language; one-handed stays an explicit settings
+     *  choice the user can turn back on. User data untouched. */
+    private void migrateV44() {
+        if (sp.getBoolean(V44_MIGRATED, false)) return;
+        SharedPreferences.Editor e = sp.edit();
+        if (sp.getInt(ROW_HEIGHT_DP, 56) == 56) e.putInt(ROW_HEIGHT_DP, 52);
+        e.putInt(GESTURE_LEFT, 0).putInt(GESTURE_RIGHT, 0)
+                .putInt(GESTURE_UP, 0).putInt(GESTURE_DOWN, 0)
+                .putInt(BOARD_MODE, 0)
+                .putBoolean(SPACE_CURSOR, false)
+                .putInt(CURSOR_ARROWS, 2)
+                .putBoolean(V44_MIGRATED, true)
                 .apply();
     }
 
@@ -216,9 +238,10 @@ public final class Prefs {
     // ---- v2.0 typed getters (with migration from v1.0 keys) ----
     public int arLayout() { return clamp(getInt(AR_LAYOUT, 2), 0, 2); }
     public int rowHeightDp() {
-        if (sp.contains(ROW_HEIGHT_DP)) return clamp(getInt(ROW_HEIGHT_DP, 56), 44, 68);
+        if (sp.contains(ROW_HEIGHT_DP))
+            return Logic.clampRowHeight(getInt(ROW_HEIGHT_DP, 52));
         // migrate v1.0 percent-of-54dp
-        return clamp(Math.round(56f * keyHeightPct() / 100f), 44, 68);
+        return Logic.clampRowHeight(Math.round(52f * keyHeightPct() / 100f));
     }
     public int gapHDp() {
         return clamp(sp.contains(GAP_H) ? getInt(GAP_H, 3) : gapDp(), 0, 10);
