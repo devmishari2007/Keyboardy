@@ -138,6 +138,21 @@ public final class KeyboardService extends InputMethodService
     private Map<String, String> autoTextCache;
     private Map<String, Integer> bigramCache;
     private List<String> clipCache;
+    // v4.6: cached density/vibrator, deferred learning persistence,
+    // and a built-panel key so unchanged panels are not rebuilt
+    private float density = 1f;
+    private Vibrator vibrator;
+    private VibrationEffect vibEffect;
+    private int vibEffectMs = -1;
+    private boolean learnedDirty = false;
+    private boolean bigramDirty = false;
+    private boolean flushingLearned = false;
+    private String builtPanelKey = null;
+    private String builtEditBarKey = null;
+    private int dataVersion = 0;
+    private final Runnable saveLearnedRunnable = new Runnable() {
+        @Override public void run() { flushLearned(); }
+    };
 
     private final android.os.Handler stripHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
@@ -149,13 +164,24 @@ public final class KeyboardService extends InputMethodService
             new SharedPreferences.OnSharedPreferenceChangeListener() {
                 @Override public void onSharedPreferenceChanged(SharedPreferences sp, String key) {
                     if (key == null) return;
-                    // data we write while typing must not rebuild the keyboard
-                    if (Prefs.DATA_LEARNED.equals(key)) { learnedCache = null; return; }
-                    if (Prefs.DATA_BIGRAM.equals(key)) { bigramCache = null; return; }
-                    if (Prefs.DATA_CLIP.equals(key)) { clipCache = null; return; }
+                    // data we write while typing must not rebuild the
+                    // keyboard or throw away the authoritative cache
+                    // (v4.6: our own deferred flush is recognised)
+                    if (Prefs.DATA_LEARNED.equals(key)) {
+                        if (!flushingLearned) learnedCache = null;
+                        return;
+                    }
+                    if (Prefs.DATA_BIGRAM.equals(key)) {
+                        if (!flushingLearned) bigramCache = null;
+                        return;
+                    }
+                    if (Prefs.DATA_CLIP.equals(key)) {
+                        clipCache = null; dataVersion++; return;
+                    }
                     if (Prefs.DATA_RECENT_EMOJI.equals(key)) return;
                     if (Prefs.LANGUAGE.equals(key)
                             || Prefs.EXTRA_ROW_ACTIVE.equals(key)) return;
+                    dataVersion++;
                     if (Prefs.DATA_AUTOTEXT.equals(key)) autoTextCache = null;
                     if (Prefs.DATA_DICT.equals(key)) customCache = null;
                     if (root != null) refreshKeyboard();
@@ -174,6 +200,7 @@ public final class KeyboardService extends InputMethodService
                     List<String> updated = Logic.clipHistoryAdd(
                             clipHistory(), text, 20);
                     clipCache = updated;
+                    builtPanelKey = null;
                     prefs.saveClipHistory(updated);
                     updateToolStates();
                     if (clipboardOpen && mode == MODE_TOOLS)
@@ -186,6 +213,8 @@ public final class KeyboardService extends InputMethodService
     @Override public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
+        density = getResources().getDisplayMetrics().density;
+        vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
         icons = new MsIcons(this);
         sounds = new Sounds(this);
         arabic = !"en".equals(prefs.language());
@@ -193,9 +222,15 @@ public final class KeyboardService extends InputMethodService
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.addPrimaryClipChangedListener(clipListener);
         VoiceActivity.serviceRef = new java.lang.ref.WeakReference<>(this);
+        // warm the suggestion indexes after the keyboard can already
+        // show; the first keystroke never pays the dictionary build
+        stripHandler.postDelayed(() -> Logic.warmUp(arabic), 350);
+        stripHandler.postDelayed(() -> Logic.warmUp(!arabic), 1500);
     }
 
     @Override public void onDestroy() {
+        flushLearned();
+        stripHandler.removeCallbacks(saveLearnedRunnable);
         prefs.raw().unregisterOnSharedPreferenceChangeListener(prefListener);
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) cm.removePrimaryClipChangedListener(clipListener);
@@ -298,7 +333,22 @@ public final class KeyboardService extends InputMethodService
 
     @Override public void onWindowHidden() {
         windowShown = false;
+        flushLearned();
         super.onWindowHidden();
+    }
+
+    @Override public void onFinishInputView(boolean finishingInput) {
+        flushLearned();
+        super.onFinishInputView(finishingInput);
+    }
+
+    @Override public void onConfigurationChanged(
+            android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        density = getResources().getDisplayMetrics().density;
+        builtPanelKey = null; // rotation: rebuild panels at new size
+        builtEditBarKey = null;
+        if (root != null) refreshKeyboard();
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
@@ -391,7 +441,7 @@ public final class KeyboardService extends InputMethodService
     // ---------- view refresh ----------
 
     private int dp(float v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+        return (int) (v * density + 0.5f);
     }
 
     private Bitmap loadBgBitmap() {
@@ -434,19 +484,47 @@ public final class KeyboardService extends InputMethodService
         return clipCache;
     }
 
+    // v4.6: learning updates the in-memory cache immediately (so
+    // suggestions see it at once) but persistence is deferred and
+    // batched — previously every finished word sorted up to 600
+    // entries and wrote preferences on the typing path.
     private void learnWordCached(String word) {
         if (word == null || word.length() < 2 || word.length() > 30) return;
         Map<String, Integer> map = learned();
         Integer n = map.get(word);
         map.put(word, n == null ? 1 : n + 1);
-        prefs.putString(Prefs.DATA_LEARNED, Logic.formatLearned(map, 600));
+        learnedDirty = true;
+        scheduleLearnedSave();
     }
 
     private void learnPairCached(String prev, String next) {
         if (!prefs.bigramOn() || prev == null || prev.length() == 0) return;
-        Map<String, Integer> map = bigrams();
-        Logic.learnBigram(map, prev, next);
-        prefs.saveBigrams(map);
+        Logic.learnBigram(bigrams(), prev, next);
+        bigramDirty = true;
+        scheduleLearnedSave();
+    }
+
+    private void scheduleLearnedSave() {
+        stripHandler.removeCallbacks(saveLearnedRunnable);
+        stripHandler.postDelayed(saveLearnedRunnable, 2000);
+    }
+
+    private void flushLearned() {
+        if (!learnedDirty && !bigramDirty) return;
+        flushingLearned = true;
+        try {
+            if (learnedDirty && learnedCache != null)
+                prefs.putString(Prefs.DATA_LEARNED,
+                        Logic.formatLearned(learnedCache, 600));
+            if (bigramDirty && bigramCache != null)
+                prefs.saveBigrams(bigramCache);
+        } catch (Exception ignored) {
+            // learning is best-effort; never crash the keyboard for it
+        } finally {
+            flushingLearned = false;
+            learnedDirty = false;
+            bigramDirty = false;
+        }
     }
 
     private void refreshKeyboard() {
@@ -510,15 +588,25 @@ public final class KeyboardService extends InputMethodService
         // v4.2 edit bar above the letters/symbols when its settings
         // tile is on; panels carry their own copy, so no doubling.
         if (Logic.editBarVisible(prefs.editBarOn(), panel)) {
-            editBarWrap.removeAllViews();
-            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
-            barLp.setMargins(dp(6), dp(4), dp(6), dp(4));
-            editBarWrap.addView(editBar(theme, true), barLp);
+            // rebuild only when something it shows actually changed
+            String barKey = theme.id + "|" + prefs.themeBrightness()
+                    + "|" + selectMode + "|" + hasSelection()
+                    + "|" + (clipboardText() != null
+                        && clipboardText().length() > 0);
+            if (!barKey.equals(builtEditBarKey)
+                    || editBarWrap.getChildCount() == 0) {
+                builtEditBarKey = barKey;
+                editBarWrap.removeAllViews();
+                LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+                barLp.setMargins(dp(6), dp(4), dp(6), dp(4));
+                editBarWrap.addView(editBar(theme, true), barLp);
+            }
             editBarWrap.setVisibility(View.VISIBLE);
         } else {
             editBarWrap.setVisibility(View.GONE);
-            editBarWrap.removeAllViews();
+            if (editBarWrap.getChildCount() > 0) editBarWrap.removeAllViews();
+            builtEditBarKey = null;
         }
         // the single top bar: 46dp (38 small / 52 large in settings;
         // "hidden" keeps the bar for menu/emoji/mic, suggestions off)
@@ -545,15 +633,57 @@ public final class KeyboardService extends InputMethodService
         else
             panelLp.height = dp(landscape ? 170 : boardDp);
         emojiPanel.setLayoutParams(panelLp);
-        if (mode == MODE_EMOJI) buildEmojiPanel(theme);
-        if (mode == MODE_PHRASES) buildPhrasesPanel(theme);
-        if (mode == MODE_TOOLS) buildToolsPanel(theme);
-        if (mode == MODE_SETTINGS) buildSettingsPanel(theme);
-        if (mode == MODE_CLIPBOARD) buildClipboardPanel(theme);
-        if (mode == MODE_CALC) buildCalcPanel(theme);
-        if (mode == MODE_NUMPAD) buildNumpadPanel(theme);
+        if (panel) {
+            // v4.6: an unchanged panel (emoji grid, settings tiles,
+            // clipboard…) is kept, not rebuilt view-by-view on every
+            // refresh — switching back to it is instant and its
+            // scroll position survives.
+            String panelKey = panelCacheKey(theme, landscape);
+            if (!panelKey.equals(builtPanelKey)
+                    || emojiPanel.getChildCount() == 0) {
+                try {
+                    if (mode == MODE_EMOJI) buildEmojiPanel(theme);
+                    else if (mode == MODE_PHRASES) buildPhrasesPanel(theme);
+                    else if (mode == MODE_TOOLS) buildToolsPanel(theme);
+                    else if (mode == MODE_SETTINGS) buildSettingsPanel(theme);
+                    else if (mode == MODE_CLIPBOARD) buildClipboardPanel(theme);
+                    else if (mode == MODE_CALC) buildCalcPanel(theme);
+                    else if (mode == MODE_NUMPAD) buildNumpadPanel(theme);
+                    builtPanelKey = panelKey;
+                } catch (Exception e) {
+                    // a broken panel must never take the keyboard down:
+                    // fall back to the letters, which always work
+                    builtPanelKey = null;
+                    mode = MODE_LETTERS;
+                    boardWrap.setVisibility(View.VISIBLE);
+                    emojiPanel.setVisibility(View.GONE);
+                }
+            }
+        } else {
+            builtPanelKey = null;
+        }
         updateToolStates();
         refreshStrip();
+    }
+
+    /** Everything a panel's contents depend on, in one key. */
+    private String panelCacheKey(Prefs.Theme theme, boolean landscape) {
+        StringBuilder k = new StringBuilder(96);
+        k.append(mode).append('|').append(settingsPage).append('|')
+         .append(clipTab).append('|').append(clipMenuItem).append('|')
+         .append(calcExpr).append('|').append(calcResult).append('|')
+         .append(emojiTopTab).append('|').append(emojiKeyword).append('|')
+         .append(emojiToneBase).append('|').append(emojiSearchOpen).append('|')
+         .append(phrasesCategory).append('|').append(theme.id).append('|')
+         .append(prefs.themeBrightness()).append('|')
+         .append(prefs.rowHeightDp()).append('|').append(landscape).append('|')
+         .append(selectMode).append('|').append(arabic).append('|')
+         .append(dataVersion).append('|')
+         .append(prefs.recentEmoji().hashCode()).append('|')
+         .append(clipHistory().hashCode()).append('|')
+         .append(prefs.clipPinned().hashCode()).append('|')
+         .append(hasSelection());
+        return k.toString();
     }
 
     private void addExtraRows(Layouts.Layout layout) {
@@ -1143,16 +1273,7 @@ public final class KeyboardService extends InputMethodService
     }
 
     private List<String> recentLearned() {
-        List<String> out = new java.util.ArrayList<>();
-        List<Map.Entry<String, Integer>> entries =
-                new java.util.ArrayList<>(learned().entrySet());
-        java.util.Collections.sort(entries, (a, b) ->
-                Integer.compare(b.getValue(), a.getValue()));
-        for (Map.Entry<String, Integer> e : entries) {
-            if (out.size() >= prefs.suggestCount()) break;
-            out.add(e.getKey());
-        }
-        return out;
+        return Logic.topLearned(learned(), prefs.suggestCount());
     }
 
     /** Inserts a strip suggestion: action 0 appends a phrase after the
@@ -1829,13 +1950,17 @@ public final class KeyboardService extends InputMethodService
     private void feedback() {
         if (prefs.vibrate()) {
             try {
-                Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
                 if (vibrator != null && vibrator.hasVibrator()) {
+                    int ms = prefs.vibrateMs();
                     if (Build.VERSION.SDK_INT >= 26) {
-                        vibrator.vibrate(VibrationEffect.createOneShot(
-                                prefs.vibrateMs(), VibrationEffect.DEFAULT_AMPLITUDE));
+                        if (vibEffect == null || vibEffectMs != ms) {
+                            vibEffectMs = ms;
+                            vibEffect = VibrationEffect.createOneShot(ms,
+                                    VibrationEffect.DEFAULT_AMPLITUDE);
+                        }
+                        vibrator.vibrate(vibEffect);
                     } else {
-                        vibrator.vibrate(prefs.vibrateMs());
+                        vibrator.vibrate(ms);
                     }
                 }
             } catch (Exception ignored) { }
@@ -1848,6 +1973,15 @@ public final class KeyboardService extends InputMethodService
     // ---------- key handling ----------
 
     @Override public void onKey(Layouts.Key key) {
+        try {
+            onKeyInternal(key);
+        } catch (Exception e) {
+            // one bad key/panel state must never crash the keyboard
+            scheduleStrip();
+        }
+    }
+
+    private void onKeyInternal(Layouts.Key key) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         switch (key.action) {
@@ -1919,16 +2053,14 @@ public final class KeyboardService extends InputMethodService
                 handleSpace();
                 break;
             case Layouts.A_DOT:
-                finishWord();
-                commitRaw(".");
+                commitPunctuation(".");
                 break;
             default: { // A_CHAR
                 String text = key.text;
                 if (text == null) text = key.label;
                 if (text.length() == 1 && !Character.isLetterOrDigit(text.charAt(0))
                         && ".,!?؟،؛:;".contains(text)) {
-                    finishWord();
-                    commitRaw(text);
+                    commitPunctuation(text);
                 } else {
                     if (prefs.autoSpace() && text.length() > 0
                             && Character.isLetter(text.charAt(0))
@@ -1979,12 +2111,29 @@ public final class KeyboardService extends InputMethodService
         afterEdit();
     }
 
+    /** Sentence punctuation hugs the previous word: «word .» typed
+     *  with a space becomes «word.», and the finished word still gets
+     *  its AutoText/correction/learning pass. */
+    private void commitPunctuation(String punct) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        int spaces = passwordField ? 0
+                : Logic.spacesBeforePunctuation(textBefore(12), punct);
+        ic.beginBatchEdit();
+        if (spaces > 0) ic.deleteSurroundingText(spaces, 0);
+        ic.endBatchEdit();
+        finishWord();
+        commitRaw(punct);
+    }
+
     private void handleSpace() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         String before = textBefore(80);
-        if (prefs.doubleSpacePeriod() && Logic.isDoubleSpacePeriod(before)
-                && !passwordField) {
+        int action = passwordField ? 1
+                : Logic.spaceAction(before, prefs.doubleSpacePeriod());
+        if (action == 0) return; // leading / duplicate space: ignore
+        if (action == 2) {
             ic.beginBatchEdit();
             ic.deleteSurroundingText(1, 0);
             ic.commitText(". ", 1);
@@ -2413,6 +2562,10 @@ public final class KeyboardService extends InputMethodService
             buildSettingsPage(theme, settingsPage);
             return;
         }
+        // v4.6: tiles grouped (Logic.SETTINGS_GROUPS) with a jump
+        // chip per group, instead of one flat 27-tile wall. The
+        // most-used settings are the first group, one tap away.
+        java.util.Map<String, Object[]> byPage = new java.util.HashMap<>();
         Object[][] tiles = {
             {R.drawable.ic_ms_palette, "شكل لوحة المفاتيح", "shape"},
             {R.drawable.ic_ms_font_download, "الخط", "font"},
@@ -2422,7 +2575,7 @@ public final class KeyboardService extends InputMethodService
             {R.drawable.ic_ms_light_mode, "إضاءة لوحة المفاتيح", "light"},
             {R.drawable.ic_ms_language, "اللغات ولوحة المفاتيح", "langs"},
             {R.drawable.ic_ms_numbers, "صف الأرقام", "numrow"},
-            {R.drawable.ic_ms_numbers, "لوحة الأرقام الكبيرة", "numpad"},
+            {R.drawable.ic_ms_calculate, "لوحة الأرقام الكبيرة", "numpad"},
             {R.drawable.ic_ms_text_select_start, "مؤشر الكتابة", "cursor"},
             {R.drawable.ic_ms_tune, "تخصيص شريط الأدوات", "toolbar"},
             {R.drawable.ic_ms_edit_note,
@@ -2438,33 +2591,79 @@ public final class KeyboardService extends InputMethodService
             {R.drawable.ic_ms_format_quote, "الجمل المستخدمة", "used"},
             {R.drawable.ic_ms_keyboard, "طريقة اليد الواحدة", "onehand"},
             {R.drawable.ic_ms_help, "الأسئلة الشائعة", "faq"},
-            {R.drawable.ic_ms_star, "قيّمنا", "rate"},
+            {R.drawable.ic_ms_star, "قيّمنا على GitHub", "rate"},
             {R.drawable.ic_ms_favorite, "تابعنا", "follow"},
             {R.drawable.ic_ms_share, "مشاركة", "share"},
             {R.drawable.ic_ms_bug_report, "تقرير الأخطاء", "bug"},
             {R.drawable.ic_ms_settings, "المزيد من الإعدادات", "more"},
         };
-        ScrollView scroll = new ScrollView(this);
+        for (Object[] tile : tiles) byPage.put((String) tile[2], tile);
+
+        final ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(3), dp(3), dp(3), dp(6));
+        final java.util.List<View> groupHeaders = new java.util.ArrayList<>();
+
+        // group jump chips (fast access without scrolling the wall)
+        android.widget.HorizontalScrollView chipsScroll =
+                new android.widget.HorizontalScrollView(this);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        chips.setPadding(dp(6), dp(2), dp(6), dp(2));
+        for (int g = 0; g < Logic.SETTINGS_GROUPS.length; g++) {
+            final int groupIndex = g;
+            Button chip = stripButton(Logic.SETTINGS_GROUPS[g][0],
+                    theme.suggestText, g == 0);
+            chip.setTextSize(13);
+            chip.setBackground(tileBackground(theme, g == 0));
+            chip.setPadding(dp(12), dp(4), dp(12), dp(4));
+            chip.setOnClickListener(v -> {
+                feedback();
+                if (groupIndex < groupHeaders.size()) {
+                    View header = groupHeaders.get(groupIndex);
+                    scroll.post(() -> scroll.smoothScrollTo(0,
+                            Math.max(0, header.getTop() - dp(4))));
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));
+            clp.setMargins(dp(3), 0, dp(3), 0);
+            chips.addView(chip, clp);
+        }
+        chipsScroll.addView(chips);
+        emojiPanel.addView(chipsScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
+
         int perRow = 4;
-        for (int i = 0; i < tiles.length; i += perRow) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-            for (int j = i; j < Math.min(i + perRow, tiles.length); j++) {
-                View tile = settingsTile(theme, (Integer) tiles[j][0],
-                        (String) tiles[j][1], (String) tiles[j][2]);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                row.addView(tile, lp);
+        for (String[] group : Logic.SETTINGS_GROUPS) {
+            TextView header = panelTitle(theme, group[0]);
+            header.setTextSize(14);
+            header.setPadding(dp(8), dp(10), dp(8), dp(2));
+            body.addView(header);
+            groupHeaders.add(header);
+            for (int i = 1; i < group.length; i += perRow) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                int rowEnd = Math.min(i + perRow, group.length);
+                for (int j = i; j < rowEnd; j++) {
+                    Object[] tile = byPage.get(group[j]);
+                    if (tile == null) continue;
+                    View tileView = settingsTile(theme, (Integer) tile[0],
+                            (String) tile[1], (String) tile[2]);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                    row.addView(tileView, lp);
+                }
+                for (int j = rowEnd; j < i + perRow; j++)
+                    row.addView(new View(this),
+                            new LinearLayout.LayoutParams(0, dp(10), 1f));
+                body.addView(row);
             }
-            for (int j = Math.min(i + perRow, tiles.length); j < i + perRow; j++)
-                row.addView(new View(this),
-                        new LinearLayout.LayoutParams(0, dp(10), 1f));
-            body.addView(row);
         }
         scroll.addView(body);
         emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
@@ -2522,7 +2721,7 @@ public final class KeyboardService extends InputMethodService
                         "مشاركة كيبوردي");
                 return;
             case "bug":
-                shareText("تقرير خطأ — كيبوردي v4.2\nالجهاز: \n"
+                shareText("تقرير خطأ — كيبوردي v4.6\nالجهاز: \n"
                         + "المشكلة: \nخطوات إعادة المشكلة: ",
                         "تقرير الأخطاء");
                 return;

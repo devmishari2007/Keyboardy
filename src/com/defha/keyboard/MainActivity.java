@@ -14,7 +14,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -205,6 +207,7 @@ public final class MainActivity extends Activity {
         arrow.setScaleType(ImageView.ScaleType.CENTER);
         row.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(28)));
         row.setOnClickListener(v -> show(screen));
+        row.setTag(title + " " + (subtitle == null ? "" : subtitle));
         parent.addView(row);
     }
 
@@ -341,46 +344,89 @@ public final class MainActivity extends Activity {
                     });
         }
 
-        LinearLayout whatsNew = card();
-        label(whatsNew, "الجديد في 4.5", 16, TEXT, true);
-        label(whatsNew, "لوحة إيموجي بتمرير عمودي مستمر بين التصنيفات مع "
-                + "شريط أيقونات سفلي وتبويبات إيموجي ووجوه نصية وتحيات مزخرفة. "
-                + "نوافذ الضغط المطول (النطاقات والتشكيل والرموز) تظهر كاملة داخل "
-                + "الكيبورد، والتلميحات لا تُقص أبدًا، ولا فقاعة حرف تطلع فوق "
-                + "المفتاح عند الكتابة. التلميحات بقاموس تردد وتكمّل الجملة، "
-                + "والحافظة والإعدادات داخل الكيبورد، وكل شيء محلي على جهازك.", 14, MUTED, false);
-        actionButton(whatsNew, "جرّب الكتابة الآن", false, v -> {
-            // focus the test field below by rebuilding home
-            show("home", false);
-            toast("اكتب في حقل التجربة بالأسفل");
-        });
-
         LinearLayout test = card();
         label(test, "تجربة الكتابة", 16, TEXT, true);
-        EditText field = new EditText(this);
+        final EditText field = new EditText(this);
         field.setHint("اكتب هنا لتجربة الكيبورد…");
         field.setMinLines(2);
         field.setGravity(Gravity.TOP);
         test.addView(field);
 
-        LinearLayout cats = card();
-        navRow(cats, "التخطيط والمقاسات", "ترتيب الحروف، ارتفاع الصف، يد واحدة، مقسم أفقي", "layout");
-        navRow(cats, "المظهر والثيمات", "ثيمات، ألوان، صورة خلفية، حجم المفاتيح", "appearance");
-        navRow(cats, "الصفوف الإضافية", "صف عبارات وإيموجي وزخارف فوق الحروف", "rows");
-        navRow(cats, "عبارات مزخرفة ومحوّل زخرفة", "عبارات جاهزة وتحويل نصك لأنماط مزخرفة", "phrases");
-        navRow(cats, "الحافظة", "لصق وسجل محلي لآخر ما نسخته أثناء الكتابة", "clipboard");
-        navRow(cats, "الكتابة", "لغة البدء، صف الأرقام، التسميات", "typing");
-        navRow(cats, "الاقتراحات والتصحيح", "إكمال، تصحيح، تعلّم الكلمات، مسافات تلقائية", "suggestions");
-        navRow(cats, "الصوت والاهتزاز", "صوت الضغط بأنماط مختلفة وقوة الاهتزاز", "sound");
-        navRow(cats, "الإيماءات", "سحب بأربعة اتجاهات وتبديل اللغة بسحب المسافة", "gestures");
-        navRow(cats, "الاختصارات (AutoText)", "اختصار يتحول لنص كامل أثناء الكتابة", "autotext");
-        navRow(cats, "القاموس المخصص", "كلماتك الخاصة للاقتراحات", "dict");
-        navRow(cats, "السمايلات", "شبكة سمايلات قابلة للتحرير", "smileys");
-        navRow(cats, "النطاقات الشائعة", ".com والبريد عند الضغط المطول على النقطة", "domains");
-        navRow(cats, "النسخ الاحتياطي", "تصدير واستيراد كل شيء في ملف واحد", "backup");
+        LinearLayout whatsNew = card();
+        label(whatsNew, "الجديد في 4.6 — تحسين وترتيب", 16, TEXT, true);
+        label(whatsNew, "الإعدادات صارت بمجموعات واضحة مع بحث هنا وقفز سريع "
+                + "داخل الكيبورد، واللوحات تفتح أسرع ولا تُبنى من جديد بلا داعٍ، "
+                + "وتعلّم الكلمات يُحفظ على دفعات فلا يبطئ الكتابة. الترقيم أذكى: "
+                + "النقطة تلتصق بكلمتك، ولا مسافات زائدة، ولا مسافة داخل "
+                + "الأرقام العشرية والنطاقات. وكل ما كان يعمل باقٍ كما هو.", 14, MUTED, false);
+        actionButton(whatsNew, "جرّب الكتابة الآن", false, v -> {
+            field.requestFocus();
+            InputMethodManager imm = (InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(field,
+                    InputMethodManager.SHOW_IMPLICIT);
+        });
+
+        // v4.6: settings grouped like the in-keyboard panel, with a
+        // search field that filters the rows as you type
+        LinearLayout searchCard = card();
+        label(searchCard, "ابحث في الإعدادات", 16, TEXT, true);
+        final EditText search = new EditText(this);
+        search.setHint("مثال: حجم، حافظة، تلميحات…");
+        search.setSingleLine(true);
+        searchCard.addView(search);
+        final List<LinearLayout> groupCards = new ArrayList<>();
+
+        LinearLayout appearance = card(); groupCards.add(appearance);
+        label(appearance, "المظهر", 15, ACCENT, true);
+        navRow(appearance, "المظهر والثيمات", "ثيمات، ألوان، صورة خلفية", "appearance");
+        navRow(appearance, "التخطيط والمقاسات", "ترتيب الحروف، ارتفاع الصف، يد واحدة، مقسم أفقي", "layout");
+        navRow(appearance, "الصفوف الإضافية", "صف عبارات وإيموجي وزخارف فوق الحروف", "rows");
+
+        LinearLayout writing = card(); groupCards.add(writing);
+        label(writing, "الكتابة والتلميحات", 15, ACCENT, true);
+        navRow(writing, "الكتابة", "لغة البدء، صف الأرقام، التسميات", "typing");
+        navRow(writing, "الاقتراحات والتصحيح", "إكمال، تصحيح، تعلّم الكلمات، مسافات تلقائية", "suggestions");
+        navRow(writing, "القاموس المخصص", "كلماتك الخاصة للاقتراحات", "dict");
+        navRow(writing, "الاختصارات (AutoText)", "اختصار يتحول لنص كامل أثناء الكتابة", "autotext");
+        navRow(writing, "النطاقات الشائعة", ".com والبريد عند الضغط المطول على @", "domains");
+
+        LinearLayout tools = card(); groupCards.add(tools);
+        label(tools, "الأدوات", 15, ACCENT, true);
+        navRow(tools, "عبارات مزخرفة ومحوّل زخرفة", "عبارات جاهزة وتحويل نصك لأنماط مزخرفة", "phrases");
+        navRow(tools, "السمايلات", "شبكة سمايلات قابلة للتحرير", "smileys");
+        navRow(tools, "الصوت والاهتزاز", "صوت الضغط بأنماط مختلفة وقوة الاهتزاز", "sound");
+        navRow(tools, "الإيماءات", "سحب بأربعة اتجاهات وتبديل اللغة بسحب المسافة", "gestures");
+
+        LinearLayout data = card(); groupCards.add(data);
+        label(data, "الحافظة والبيانات", 15, ACCENT, true);
+        navRow(data, "الحافظة", "لصق وسجل محلي لآخر ما نسخته أثناء الكتابة", "clipboard");
+        navRow(data, "النسخ الاحتياطي", "تصدير واستيراد كل شيء في ملف واحد", "backup");
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence t, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable t) {
+                String query = t == null ? "" : t.toString();
+                for (LinearLayout group : groupCards) {
+                    boolean anyVisible = false;
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        View child = group.getChildAt(i);
+                        Object tag = child.getTag();
+                        if (tag instanceof String) {
+                            boolean match = Logic.settingsMatches(query,
+                                    (String) tag, "");
+                            child.setVisibility(match ? View.VISIBLE : View.GONE);
+                            if (match) anyVisible = true;
+                        }
+                    }
+                    group.setVisibility(anyVisible ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
 
         LinearLayout about = card();
-        label(about, "كيبوردي v4.5 — كل شيء يعمل على جهازك محليًا، بدون إنترنت وبدون تتبع. "
+        label(about, "كيبوردي v4.6 — كل شيء يعمل على جهازك محليًا، بدون إنترنت وبدون تتبع. "
                 + "أيقونات الواجهة: Material Symbols من Google (Apache-2.0).",
                 13, MUTED, false);
 

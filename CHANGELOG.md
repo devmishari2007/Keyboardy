@@ -1,5 +1,15 @@
 # سجل التغييرات / Changelog
 
+## v4.6
+- جولة تحسين وترتيب: إعدادات الكيبورد بمجموعات واضحة (الأكثر استخدامًا، المظهر، الكتابة والتلميحات، الأدوات، الحافظة والجمل، حول ومساعدة) مع شرائح قفز سريع، وتطبيق الإعدادات بنفس المجموعات مع بحث فوري، وزر «جرّب الكتابة» يركز الحقل ويظهر الكيبورد.
+- Organisation round: in-keyboard settings grouped (Most used, Appearance, Writing & suggestions, Tools, Clipboard & phrases, About & help) with jump chips; the settings app uses the same groups with instant search; "Try typing" focuses the field and shows the keyboard.
+- سلاسة: رسم مفاتيح بلا تخصيصات لكل مفتاح، لوحات غير متغيرة لا تُبنى من جديد (فتح فوري وحفظ تمرير)، تعلّم كلمات يُحفظ على دفعات مؤجلة، تسخين فهارس التلميحات بعد ظهور الكيبورد، واختيار أفضل التلميحات بلا فرز كامل (~34µs/استعلام مضيفًا، 283 اختبار JVM).
+- Smoothness: allocation-free key drawing, unchanged panels kept instead of rebuilt (instant open, scroll preserved), word learning persisted in deferred batches, suggestion indexes warmed after the keyboard shows, top suggestions selected without a full sort (~34 µs/query on host, 283 JVM tests).
+- ترقيم أذكى: العلامة تلتصق بكلمتها، لا مسافة بداية سطر/مكررة، ولا مسافة تلقائية داخل الأعداد العشرية والأوقات والنطاقات والبريد.
+- Smarter punctuation: marks hug their word, no leading/duplicate spaces, no auto-space inside decimals, times, domains or e-mail.
+- ثبات: حماية انهيار حول اللوحات والمفاتيح، حفظ التعلّم عند الإغلاق، وإعادة بناء اللوحات عند التدوير. إصلاح نص تقرير أخطاء قديم ووصف النطاقات وتمييز أيقونة الأرقام الكبيرة عن صف الأرقام.
+- Stability: crash guards around panels and keys, learning flushed on close, panels rebuilt on rotation. Fixed stale bug-report text and domains description; big-number-pad icon now differs from number-row.
+
 ## v4.5
 - نوافذ الضغط المطول كلها (نطاقات @، تشكيل النقطة، رموز الإنجليزي، بدائل الحروف) محكومة بحدود داخل منطقة الكيبورد: تظهر كاملة فوق المفتاح وتصغر خلاياها بدل أن تُقص عند أي حافة، بكل أحجام الكيبورد والاتجاهين. أصلح قص نافذة النطاقات أسفل الشاشة.
 - Every long-press popup (@ domains, dot diacritics, English symbols, letter alternates) is bounded inside the keyboard area: fully visible above its key, cells shrinking instead of clipping at any edge, at every keyboard size and orientation. Fixes the domains popup clipping off the bottom.

@@ -206,20 +206,24 @@ public final class Logic {
         // corrections (only when the typed word is not itself a known word)
         if (!isKnownWord(typed, arabic, learned, custom) && norm.length() >= 3) {
             addDictCorrections(scored, norm, arabic, 3.0);
-            if (custom != null) addCorrections(scored, norm, custom.toArray(new String[0]), 2.8);
+            if (custom != null) addCorrections(scored, norm, custom, 2.8);
             if (learned != null)
-                addCorrections(scored, norm, learned.keySet().toArray(new String[0]), 2.6);
+                addCorrections(scored, norm, learned.keySet(), 2.6);
         }
+        // bounded selection: only the first `limit` ranks are ever
+        // shown, so never sort hundreds of correction candidates
         List<Map.Entry<String, Double>> entries = new ArrayList<>(scored.entrySet());
-        Collections.sort(entries, new Comparator<Map.Entry<String, Double>>() {
-            @Override public int compare(Map.Entry<String, Double> a, Map.Entry<String, Double> b) {
-                int c = Double.compare(a.getValue(), b.getValue());
-                return c != 0 ? c : a.getKey().compareTo(b.getKey());
+        int take = Math.min(limit, entries.size());
+        for (int i = 0; i < take; i++) {
+            int best = i;
+            for (int j = i + 1; j < entries.size(); j++) {
+                int c = Double.compare(entries.get(j).getValue(),
+                        entries.get(best).getValue());
+                if (c < 0 || (c == 0 && entries.get(j).getKey()
+                        .compareTo(entries.get(best).getKey()) < 0)) best = j;
             }
-        });
-        for (Map.Entry<String, Double> e : entries) {
-            if (out.size() >= limit) break;
-            out.add(matchCase(typed, e.getKey()));
+            if (best != i) Collections.swap(entries, i, best);
+            out.add(matchCase(typed, entries.get(i).getKey()));
         }
         return out;
     }
@@ -251,10 +255,13 @@ public final class Logic {
     }
 
     private static void addCorrections(Map<String, Double> scored, String normTyped,
-                                       String[] words, double base) {
+                                       Iterable<String> words, double base) {
         int maxDist = normTyped.length() <= 4 ? 1 : 2;
         for (String w : words) {
-            if (w == null) continue;
+            if (w == null || w.length() == 0) continue;
+            // cheap rejects before allocating a normalized copy
+            if (Math.abs(w.length() - normTyped.length()) > maxDist + 2) continue;
+            if (normalizeChar(w.charAt(0)) != normTyped.charAt(0)) continue;
             String nw = normalize(w);
             if (Math.abs(nw.length() - normTyped.length()) > maxDist) continue;
             if (nw.equals(normTyped)) continue;
@@ -267,11 +274,16 @@ public final class Logic {
                                       Map<String, Integer> learned, List<String> custom) {
         if (word == null || word.length() == 0) return true;
         String nw = normalize(word);
+        if (learned != null && learned.containsKey(word)) return true;
         if (learned != null) {
-            for (String w : learned.keySet()) if (normalize(w).equals(nw)) return true;
+            for (String w : learned.keySet())
+                if (w != null && w.length() == word.length()
+                        && normalize(w).equals(nw)) return true;
         }
         if (custom != null) {
-            for (String w : custom) if (normalize(w).equals(nw)) return true;
+            for (String w : custom)
+                if (w != null && w.length() == word.length()
+                        && normalize(w).equals(nw)) return true;
         }
         prefixIndex(arabic);
         return (arabic ? knownArabic : knownEnglish).contains(nw);
@@ -386,15 +398,55 @@ public final class Logic {
         return Character.isLetterOrDigit(prev) || prev == ')' || prev == '"';
     }
 
-    /** After sentence punctuation, a following letter usually wants a space first. */
+    /** After sentence punctuation, a following letter usually wants a
+     *  space first — but never inside a decimal (3.14), a domain or
+     *  e-mail (name@mail.com), a time (3:30) or a dotted token, where
+     *  the punctuation is part of the token being typed. */
     public static boolean needsAutoSpace(String before, String next) {
         if (before == null || before.length() == 0 || next == null || next.length() == 0)
             return false;
         char last = before.charAt(before.length() - 1);
         char n = next.charAt(0);
+        if (last == '.' || last == ',' || last == ':') {
+            char prev = before.length() > 1 ? before.charAt(before.length() - 2) : 0;
+            if (Character.isDigit(prev) && Character.isDigit(n)) return false;
+            if (last == '.' && Character.isLetterOrDigit(prev)
+                    && (Character.isLowerCase(n) || Character.isDigit(n))
+                    && before.indexOf(' ') < 0 && before.indexOf('\n') < 0
+                    && (before.indexOf('@') >= 0
+                        || before.indexOf('.') < before.length() - 1))
+                return false; // domain / e-mail being typed
+        }
         if (!Character.isLetter(n)) return false;
         return last == '.' || last == ',' || last == '!' || last == '?'
                 || last == '،' || last == '؛' || last == '؟' || last == ':' || last == ';';
+    }
+
+    /** Spaces to remove before sentence punctuation: «word .» becomes
+     *  «word.» — punctuation hugs the word before it. */
+    public static int spacesBeforePunctuation(String before, String punct) {
+        if (before == null || punct == null || punct.length() != 1) return 0;
+        if (".,!?؟،؛:;".indexOf(punct.charAt(0)) < 0) return 0;
+        int spaces = 0;
+        while (spaces < before.length()
+                && before.charAt(before.length() - 1 - spaces) == ' ') spaces++;
+        if (spaces == 0 || spaces == before.length()) return 0;
+        char prev = before.charAt(before.length() - 1 - spaces);
+        if (prev == '\n') return 0;
+        return spaces;
+    }
+
+    /** Space-bar decision: 0 ignore (leading/duplicate space),
+     *  1 insert one space, 2 double-space becomes «. ». */
+    public static int spaceAction(String before, boolean doubleSpacePeriod) {
+        if (before == null || before.length() == 0) return 0;
+        char last = before.charAt(before.length() - 1);
+        if (last == '\n' || last == '\t') return 0;
+        if (last == ' ') {
+            if (doubleSpacePeriod && isDoubleSpacePeriod(before)) return 2;
+            return 0; // no accidental runs of spaces
+        }
+        return 1;
     }
 
 
@@ -434,15 +486,13 @@ public final class Logic {
         List<Map.Entry<String, Integer>> hits = new ArrayList<>();
         for (Map.Entry<String, Integer> e : bigrams.entrySet())
             if (e.getKey().startsWith(prefix)) hits.add(e);
-        Collections.sort(hits, new Comparator<Map.Entry<String, Integer>>() {
-            @Override public int compare(Map.Entry<String, Integer> a,
-                                         Map.Entry<String, Integer> b) {
-                return Integer.compare(b.getValue(), a.getValue());
-            }
-        });
-        for (Map.Entry<String, Integer> e : hits) {
-            if (out.size() >= limit) break;
-            String word = e.getKey().substring(prefix.length());
+        int take = Math.min(limit, hits.size());
+        for (int i = 0; i < take; i++) {
+            int best = i;
+            for (int j = i + 1; j < hits.size(); j++)
+                if (hits.get(j).getValue() > hits.get(best).getValue()) best = j;
+            if (best != i) Collections.swap(hits, i, best);
+            String word = hits.get(i).getKey().substring(prefix.length());
             if (!out.contains(word)) out.add(word);
         }
         return out;
@@ -1115,6 +1165,56 @@ public final class Logic {
      *  from ever drawing again. */
     public static boolean keyPreviewBubbleEnabled() {
         return false;
+    }
+
+    // ---------- v4.6: organisation, warm-up, bounded learned ----------
+
+    /** In-keyboard settings, grouped so 27 tiles are scannable:
+     *  group name first, then tile page ids in display order.
+     *  Every tile appears exactly once; the most-used are first. */
+    public static final String[][] SETTINGS_GROUPS = {
+        {"الأكثر استخدامًا", "correct", "size", "editbar", "toolbar"},
+        {"المظهر", "shape", "font", "fontsize", "light", "sound"},
+        {"الكتابة والتلميحات", "langs", "numrow", "cursor", "caps", "swipe"},
+        {"الأدوات", "numpad", "calc", "translate", "decor", "onehand"},
+        {"الحافظة والجمل", "clip", "used"},
+        {"حول ومساعدة", "faq", "rate", "follow", "share", "bug", "more"},
+    };
+
+    /** Settings search match: normalized substring over label+group. */
+    public static boolean settingsMatches(String query, String label, String group) {
+        if (query == null || query.trim().length() == 0) return true;
+        String q = normalize(query.trim());
+        return normalize(label == null ? "" : label).contains(q)
+                || normalize(group == null ? "" : group).contains(q);
+    }
+
+    /** Build the suggestion indexes ahead of the first keystroke
+     *  (called once, after the keyboard is already on screen). */
+    public static void warmUp(boolean arabic) {
+        prefixIndex(arabic);
+        buildPhraseIndexes();
+    }
+
+    public static boolean indexesWarm(boolean arabic) {
+        return arabic ? prefixArabic != null : prefixEnglish != null;
+    }
+
+    /** Most-used learned words, bounded selection (no full sort). */
+    public static List<String> topLearned(Map<String, Integer> learned, int limit) {
+        List<String> out = new ArrayList<>();
+        if (learned == null || limit <= 0) return out;
+        List<Map.Entry<String, Integer>> entries =
+                new ArrayList<>(learned.entrySet());
+        int take = Math.min(limit, entries.size());
+        for (int i = 0; i < take; i++) {
+            int best = i;
+            for (int j = i + 1; j < entries.size(); j++)
+                if (entries.get(j).getValue() > entries.get(best).getValue()) best = j;
+            if (best != i) Collections.swap(entries, i, best);
+            out.add(entries.get(i).getKey());
+        }
+        return out;
     }
 
     // ---------- backup format ----------

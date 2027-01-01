@@ -664,6 +664,61 @@ public final class LogicTests {
         check("emoji section at scroll end",
                 Logic.emojiSectionAt(5000, tops) == 3);
 
+        // v4.6: grouped settings, smart punctuation/space, warm-up
+        java.util.Set<String> tilePages = new java.util.HashSet<>();
+        int tileTotal = 0;
+        for (String[] group : Logic.SETTINGS_GROUPS)
+            for (int i = 1; i < group.length; i++) {
+                tileTotal++;
+                tilePages.add(group[i]);
+            }
+        check("settings groups cover 27 tiles once",
+                tileTotal == 27 && tilePages.size() == 27
+                && tilePages.contains("correct") && tilePages.contains("more"));
+        check("settings most-used first",
+                Logic.SETTINGS_GROUPS[0][1].equals("correct"));
+        check("settings search matches label",
+                Logic.settingsMatches("حجم", "حجم لوحة المفاتيح", "المظهر"));
+        check("settings search matches group",
+                Logic.settingsMatches("حافظة", "الجمل المستخدمة", "الحافظة والجمل"));
+        check("settings search empty matches all",
+                Logic.settingsMatches("", "أي شيء", "المظهر"));
+        check("settings search rejects other",
+                !Logic.settingsMatches("حاسبة", "الخط", "المظهر"));
+        check("punctuation hugs word",
+                Logic.spacesBeforePunctuation("مرحبا ", ".") == 1
+                && Logic.spacesBeforePunctuation("مرحبا  ", "؟") == 2
+                && Logic.spacesBeforePunctuation("مرحبا", ".") == 0
+                && Logic.spacesBeforePunctuation("مرحبا ", "ا") == 0);
+        check("no auto space in decimal",
+                !Logic.needsAutoSpace("3.", "1"));
+        check("no auto space in domain",
+                !Logic.needsAutoSpace("name@mail.", "c"));
+        check("no auto space in time",
+                !Logic.needsAutoSpace("3:", "3"));
+        check("auto space after sentence",
+                Logic.needsAutoSpace("انتهى.", "ا")
+                && Logic.needsAutoSpace("hello.", "W")
+                && Logic.needsAutoSpace("مرحبا،", "ك"));
+        check("space ignored at start/duplicate",
+                Logic.spaceAction("", true) == 0
+                && Logic.spaceAction("مرحبا  ", false) == 0
+                && Logic.spaceAction("سطر\n", true) == 0);
+        check("space inserted normally",
+                Logic.spaceAction("مرحبا", true) == 1);
+        check("double space period decision",
+                Logic.spaceAction("hello ", true) == 2);
+        Logic.warmUp(true);
+        Logic.warmUp(false);
+        check("indexes warm after warmUp",
+                Logic.indexesWarm(true) && Logic.indexesWarm(false));
+        java.util.Map<String, Integer> manyLearned =
+                new java.util.HashMap<>();
+        for (int i = 0; i < 200; i++) manyLearned.put("كلمة" + i, i);
+        check("top learned bounded and ordered",
+                Logic.topLearned(manyLearned, 3).get(0).equals("كلمة199")
+                && Logic.topLearned(manyLearned, 3).size() == 3);
+
         // performance: thousands of mixed suggestion queries stay fast
         String[] queries = {"السلا", "السلام", "صباح", "كيف", "شكرا",
                 "hel", "thank", "الجامعة", "اجتماع", "مدر"};

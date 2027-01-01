@@ -15,6 +15,7 @@ import java.util.Map;
 public final class MsIcons {
     private final Context context;
     private final Map<Integer, Drawable> cache = new HashMap<>();
+    private final Map<Long, Drawable> sizedCache = new HashMap<>();
 
     public MsIcons(Context context) {
         this.context = context;
@@ -45,11 +46,19 @@ public final class MsIcons {
         d.draw(canvas);
     }
 
-    /** A fresh tinted drawable sized for a Button compound drawable. */
+    /** A tinted drawable sized for a button, cached per
+     *  resource+tint+size (v4.6: panel rebuilds no longer reload and
+     *  re-mutate the same vector artwork dozens of times). */
     public Drawable sized(int resId, int tint, int sizePx) {
-        Drawable d = context.getResources().getDrawable(resId, null).mutate();
-        d.setTint(tint);
-        d.setBounds(0, 0, sizePx, sizePx);
+        long key = ((long) resId << 42) ^ ((long) (tint & 0xffffff) << 12) ^ sizePx;
+        Drawable d = sizedCache.get(key);
+        if (d == null) {
+            d = context.getResources().getDrawable(resId, null).mutate();
+            d.setTint(tint);
+            d.setBounds(0, 0, sizePx, sizePx);
+            if (sizedCache.size() > 256) sizedCache.clear();
+            sizedCache.put(key, d);
+        }
         return d;
     }
 }
