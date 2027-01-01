@@ -9,7 +9,7 @@ https://github.com/google/material-design-icons
 to Android VectorDrawable format. They are used under the Apache License
 2.0; the full license text is in `licenses/Apache-2.0.txt`.
 
-Icons used (25): keyboard_hide, select_all, content_copy, content_cut, chevron_left, chevron_right, content_paste, content_paste_search, edit_note, settings, sentiment_satisfied, add_reaction, spellcheck, auto_awesome, assignment, globe, backspace, shift, keyboard_capslock, keyboard_return, mic, open_in_full, format_quote, close, menu.
+Icons used (51): add, add_reaction, assignment, auto_awesome, backspace, bug_report, calculate, chevron_left, chevron_right, close, content_copy, content_cut, content_paste, content_paste_search, delete, edit_note, favorite, font_download, format_quote, format_size, gesture, globe, height, help, keyboard, keyboard_capslock, keyboard_hide, keyboard_return, language, light_mode, lock, lock_open, menu, mic, more_vert, numbers, open_in_full, palette, push_pin, search, select_all, sentiment_satisfied, settings, share, shift, spellcheck, star, text_select_start, translate, tune, volume_up.
 
 أيقونات الواجهة في `res/drawable/ic_ms_*.xml` هي أيقونات Material Symbols
 (الأسلوب المستدير) من Google، مستوردة من المستودع الرسمي أعلاه ومحوّلة

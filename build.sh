@@ -7,21 +7,21 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ -z "${ANDROID_HOME:-}" ]; then
-  if [ -d "$HOME/Android/Sdk" ]; then
-    ANDROID_HOME="$HOME/Android/Sdk"
+  if [ -d "$HOME/workspace/android-toolchain/sdk" ]; then
+    ANDROID_HOME="$HOME/workspace/android-toolchain/sdk"
   else
     ANDROID_HOME=/opt/android-sdk
   fi
 fi
-if [ -x "$HOME/.local/jdk/bin/java" ]; then
-  export JAVA_HOME="$HOME/.local/jdk"
+if [ -x "$HOME/workspace/android-toolchain/jdk/bin/java" ]; then
+  export JAVA_HOME="$HOME/workspace/android-toolchain/jdk"
   export PATH="$JAVA_HOME/bin:$PATH"
 fi
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
-OUT="${1:-./Keyboardy.apk}"
-VERSION_CODE="${VERSION_CODE:-6}"
-VERSION_NAME="${VERSION_NAME:-4.0}"
+OUT="${1:-$HOME/workspace/goals/goal-5/files/Keyboard-v4.1.apk}"
+VERSION_CODE="${VERSION_CODE:-7}"
+VERSION_NAME="${VERSION_NAME:-4.1}"
 
 mkdir -p build/classes build/gen build/dex "$(dirname "$OUT")"
 rm -rf build/classes build/dex

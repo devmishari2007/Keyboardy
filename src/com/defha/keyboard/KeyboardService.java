@@ -10,6 +10,10 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.app.AlertDialog;
+import android.net.Uri;
+import android.view.MotionEvent;
+import android.widget.EditText;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.VibrationEffect;
@@ -47,6 +51,10 @@ public final class KeyboardService extends InputMethodService
     private static final int MODE_NUMERIC = 4;
     private static final int MODE_PHRASES = 5;
     private static final int MODE_TOOLS = 6;
+    private static final int MODE_SETTINGS = 7;   // v4.1 settings grid in-keyboard
+    private static final int MODE_CLIPBOARD = 8;  // v4.1 clipboard tabs
+    private static final int MODE_CALC = 9;       // v4.1 calculator
+    private static final int MODE_NUMPAD = 10;    // v4.1 big number pad
 
     // tools-panel tile ids
     private static final int T_SELECT_ALL = 1, T_COPY = 2, T_CUT = 3,
@@ -91,6 +99,11 @@ public final class KeyboardService extends InputMethodService
     private int selStart = -1;
     private int selEnd = -1;
     private int emojiCategory = 0;
+    private String settingsPage = null;   // null = settings tile grid
+    private int clipTab = 0;              // 0 history,1 used,2 decorated,3 favourites
+    private String clipMenuItem = null;   // item with its action row open
+    private String calcExpr = "";
+    private String calcResult = "";
     private int phrasesCategory = 0;
     private boolean refreshingStrip = false;
     private boolean stripScheduled = false;
@@ -138,7 +151,8 @@ public final class KeyboardService extends InputMethodService
                 @Override public void onPrimaryClipChanged() {
                     // history only for copies made while this keyboard is up,
                     // never in password fields, and it never leaves the device
-                    if (!windowShown || passwordField || !prefs.clipHistoryOn()) return;
+                    if (!windowShown || passwordField || !prefs.clipHistoryOn()
+                            || prefs.clipLock()) return;
                     String text = clipboardText();
                     if (text == null || text.trim().length() == 0) return;
                     List<String> updated = Logic.clipHistoryAdd(
@@ -148,6 +162,8 @@ public final class KeyboardService extends InputMethodService
                     updateToolStates();
                     if (clipboardOpen && mode == MODE_TOOLS)
                         buildToolsPanel(prefs.effectiveTheme());
+                    if (mode == MODE_CLIPBOARD)
+                        buildClipboardPanel(prefs.effectiveTheme());
                 }
             };
 
@@ -185,12 +201,17 @@ public final class KeyboardService extends InputMethodService
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         menuButton = new ImageButton(this);
-        menuButton.setContentDescription("الأدوات");
+        menuButton.setContentDescription("الإعدادات والأدوات");
         menuButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         menuButton.setBackgroundColor(Color.TRANSPARENT);
         menuButton.setOnClickListener(v -> {
             feedback();
-            mode = mode == MODE_TOOLS ? MODE_LETTERS : MODE_TOOLS;
+            if (mode == MODE_SETTINGS) {
+                mode = MODE_LETTERS;
+            } else {
+                settingsPage = null;
+                mode = MODE_SETTINGS;
+            }
             refreshKeyboard();
         });
         topBar.addView(menuButton, new LinearLayout.LayoutParams(dp(48),
@@ -406,7 +427,9 @@ public final class KeyboardService extends InputMethodService
         root.setBackgroundColor(theme.bg);
         topBar.setBackgroundColor(theme.suggestBg);
         menuButton.setImageDrawable(icons.sized(R.drawable.ic_ms_menu,
-                mode == MODE_TOOLS ? theme.accent : theme.suggestText, dp(24)));
+                mode == MODE_SETTINGS ? theme.accent : theme.suggestText, dp(24)));
+        emojiButton.setVisibility(prefs.topEmoji() ? View.VISIBLE : View.GONE);
+        micButton.setVisibility(prefs.topMic() ? View.VISIBLE : View.GONE);
         emojiButton.setImageDrawable(icons.sized(
                 R.drawable.ic_ms_sentiment_satisfied,
                 mode == MODE_EMOJI ? theme.accent : theme.suggestText, dp(24)));
@@ -450,7 +473,9 @@ public final class KeyboardService extends InputMethodService
         }
         keyboardView.configure(layout, theme, prefs, loadBgBitmap());
         boolean panel = mode == MODE_EMOJI || mode == MODE_PHRASES
-                || mode == MODE_TOOLS;
+                || mode == MODE_TOOLS || mode == MODE_SETTINGS
+                || mode == MODE_CLIPBOARD || mode == MODE_CALC
+                || mode == MODE_NUMPAD;
         boardWrap.setVisibility(panel ? View.GONE : View.VISIBLE);
         emojiPanel.setVisibility(panel ? View.VISIBLE : View.GONE);
         // the single top bar: 46dp (38 small / 52 large in settings;
@@ -466,12 +491,21 @@ public final class KeyboardService extends InputMethodService
                 emojiPanel.getLayoutParams();
         boolean landscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        panelLp.height = dp(landscape ? 170
-                : Math.round(prefs.rowHeightDp() * (3f + Layouts.BOTTOM_FACTOR)));
+        int boardDp = Math.round(prefs.rowHeightDp() * (3f + Layouts.BOTTOM_FACTOR));
+        if (mode == MODE_SETTINGS || mode == MODE_CLIPBOARD || mode == MODE_CALC)
+            panelLp.height = dp(landscape ? 240 : 356);
+        else if (mode == MODE_NUMPAD)
+            panelLp.height = dp(landscape ? 200 : 252);
+        else
+            panelLp.height = dp(landscape ? 170 : boardDp);
         emojiPanel.setLayoutParams(panelLp);
         if (mode == MODE_EMOJI) buildEmojiPanel(theme);
         if (mode == MODE_PHRASES) buildPhrasesPanel(theme);
         if (mode == MODE_TOOLS) buildToolsPanel(theme);
+        if (mode == MODE_SETTINGS) buildSettingsPanel(theme);
+        if (mode == MODE_CLIPBOARD) buildClipboardPanel(theme);
+        if (mode == MODE_CALC) buildCalcPanel(theme);
+        if (mode == MODE_NUMPAD) buildNumpadPanel(theme);
         updateToolStates();
         refreshStrip();
     }
@@ -764,8 +798,9 @@ public final class KeyboardService extends InputMethodService
                         : "وضع التحديد متوقف", Toast.LENGTH_SHORT).show();
                 break;
             case T_CLIP:
-                clipboardOpen = !clipboardOpen;
-                buildToolsPanel(prefs.effectiveTheme());
+                clipTab = 0;
+                mode = MODE_CLIPBOARD;
+                refreshKeyboard();
                 break;
             case T_PHRASES:
                 mode = MODE_PHRASES;
@@ -807,7 +842,9 @@ public final class KeyboardService extends InputMethodService
                 setLanguage(!arabic, true);
                 break;
             case T_SETTINGS:
-                openSettings();
+                settingsPage = null;
+                mode = MODE_SETTINGS;
+                refreshKeyboard();
                 break;
             case T_HIDE:
                 requestHideSelf(0);
@@ -872,8 +909,9 @@ public final class KeyboardService extends InputMethodService
             currentSuggestions = new java.util.ArrayList<>();
 
             if (prefs.suggestStripDp() == 0) return; // suggestions off
-            if (passwordField || mode == MODE_NUMERIC) {
-                addStripSlot(passwordField ? "وضع كلمة المرور" : "كيبوردي",
+            if (passwordField || mode == MODE_NUMERIC || mode == MODE_NUMPAD) {
+                addStripSlot(passwordField ? "وضع كلمة المرور"
+                                : mode == MODE_NUMPAD ? "لوحة الأرقام" : "كيبوردي",
                         theme.hint, false, null);
                 return;
             }
@@ -1402,7 +1440,13 @@ public final class KeyboardService extends InputMethodService
                 refreshKeyboard();
                 break;
             case Layouts.A_SETTINGS:
-                openSettings();
+                settingsPage = null;
+                mode = MODE_SETTINGS;
+                refreshKeyboard();
+                break;
+            case Layouts.A_NUMPAD:
+                mode = MODE_NUMPAD;
+                refreshKeyboard();
                 break;
             case Layouts.A_MIC:
                 startVoice();
@@ -1454,7 +1498,15 @@ public final class KeyboardService extends InputMethodService
             return;
         }
         if ("الإعدادات".equals(text)) {
-            openSettings();
+            settingsPage = null;
+            mode = MODE_SETTINGS;
+            refreshKeyboard();
+            return;
+        }
+        if ("\u0001numpad".equals(text)) {
+            feedback();
+            mode = MODE_NUMPAD;
+            refreshKeyboard();
             return;
         }
         if ("\u0001voice".equals(text)) {
@@ -1615,7 +1667,11 @@ public final class KeyboardService extends InputMethodService
                 mode = MODE_EMOJI;
                 refreshKeyboard();
                 break;
-            case Logic.G_SETTINGS: openSettings(); break;
+            case Logic.G_SETTINGS:
+                settingsPage = null;
+                mode = MODE_SETTINGS;
+                refreshKeyboard();
+                break;
             case Logic.G_PASTE: pasteClipboard(); break;
             case Logic.G_FIRST_SUGGESTION:
                 if (!currentSuggestions.isEmpty()) {
@@ -1634,8 +1690,8 @@ public final class KeyboardService extends InputMethodService
                 break;
             case Logic.G_DECORATE: decorateLastWord(); break;
             case Logic.G_CLIPBOARD:
-                clipboardOpen = true;
-                mode = MODE_TOOLS;
+                clipTab = 0;
+                mode = MODE_CLIPBOARD;
                 refreshKeyboard();
                 break;
             default: break;
@@ -1677,7 +1733,1310 @@ public final class KeyboardService extends InputMethodService
         selStart = newSelStart;
         selEnd = newSelEnd;
         updateToolStates();
-        if (root != null && mode != MODE_EMOJI && mode != MODE_PHRASES
-                && mode != MODE_TOOLS) scheduleStrip();
+        if (root != null && mode == MODE_LETTERS) scheduleStrip();
     }
+    // ---------- v4.1 panels: edit bar, settings grid, clipboard,
+    // calculator and the big number pad. All inside the keyboard area,
+    // like the reference; the letters screen keeps its single top bar.
+
+    /** Gold tile background (settings grid / numpad gold column). */
+    private GradientDrawable goldTileBg(Prefs.Theme theme) {
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#F4D27E"),
+                        Color.parseColor("#DFAF45"),
+                        Color.parseColor("#B0822A")});
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Color.parseColor("#8A6825"));
+        return bg;
+    }
+
+    private GradientDrawable darkTileBg(Prefs.Theme theme) {
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#29231A"),
+                        Color.parseColor("#171410"),
+                        Color.parseColor("#0C0B09")});
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), theme.accent);
+        return bg;
+    }
+
+    /** The reference edit toolbar, shown inside the settings/clipboard/
+     *  calculator/number panels (never on the letters screen):
+     *  close, select all, copy, cut, cursor, paste, clipboard, edit. */
+    private LinearLayout editBar(Prefs.Theme theme) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bar.setBackground(darkTileBg(theme));
+        Object[][] items = {
+            {R.drawable.ic_ms_close, "رجوع للحروف"},
+            {R.drawable.ic_ms_select_all, "تحديد الكل"},
+            {R.drawable.ic_ms_content_copy, "نسخ"},
+            {R.drawable.ic_ms_content_cut, "قص"},
+            {R.drawable.ic_ms_chevron_left, "مؤشر يسار"},
+            {R.drawable.ic_ms_chevron_right, "مؤشر يمين"},
+            {R.drawable.ic_ms_content_paste, "لصق"},
+            {R.drawable.ic_ms_assignment, "الحافظة"},
+            {R.drawable.ic_ms_edit_note, "وضع التحديد"},
+        };
+        for (int i = 0; i < items.length; i++) {
+            final int idx = i;
+            ImageButton b = new ImageButton(this);
+            b.setImageDrawable(icons.sized((Integer) items[i][0],
+                    idx == 8 && selectMode ? theme.accent : theme.suggestText,
+                    dp(23)));
+            b.setContentDescription((String) items[i][1]);
+            b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            b.setBackgroundColor(Color.TRANSPARENT);
+            b.setOnClickListener(v -> {
+                feedback();
+                switch (idx) {
+                    case 0: mode = MODE_LETTERS; refreshKeyboard(); break;
+                    case 1: contextAction(android.R.id.selectAll); break;
+                    case 2: contextAction(android.R.id.copy); break;
+                    case 3: contextAction(android.R.id.cut); break;
+                    case 4: cursorMove(true); break;
+                    case 5: cursorMove(false); break;
+                    case 6: pasteClipboard(); break;
+                    case 7:
+                        clipTab = 0;
+                        mode = MODE_CLIPBOARD;
+                        refreshKeyboard();
+                        break;
+                    default:
+                        selectMode = !selectMode;
+                        Toast.makeText(this, selectMode
+                                ? "وضع التحديد: الأسهم توسّع التحديد"
+                                : "وضع التحديد متوقف", Toast.LENGTH_SHORT).show();
+                        refreshKeyboard();
+                        break;
+                }
+            });
+            bar.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        }
+        return bar;
+    }
+
+    private TextView panelTitle(Prefs.Theme theme, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(theme.accent);
+        t.setPadding(dp(10), dp(8), dp(10), dp(4));
+        return t;
+    }
+
+    // ---------- settings grid (inside the keyboard) ----------
+
+    private View settingsTile(Prefs.Theme theme, int iconRes, String label,
+                              String page) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(goldTileBg(theme));
+        tile.setPadding(dp(2), dp(8), dp(2), dp(6));
+        android.widget.ImageView icon = new android.widget.ImageView(this);
+        icon.setImageDrawable(icons.sized(iconRes,
+                Color.parseColor("#191204"), dp(32)));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView text = new TextView(this);
+        text.setText(label);
+        text.setTextSize(12.5f);
+        text.setTextColor(theme.suggestText);
+        text.setGravity(Gravity.CENTER);
+        text.setMaxLines(2);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        wrap.addView(tile, new LinearLayout.LayoutParams(dp(74), dp(74)));
+        wrap.addView(text, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        wrap.setOnClickListener(v -> { feedback(); onSettingsTile(page); });
+        return wrap;
+    }
+
+    private void buildSettingsPanel(Prefs.Theme theme) {
+        emojiPanel.removeAllViews();
+        emojiPanel.setBackgroundColor(theme.bg);
+        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        if (settingsPage != null) {
+            buildSettingsPage(theme, settingsPage);
+            return;
+        }
+        Object[][] tiles = {
+            {R.drawable.ic_ms_palette, "شكل لوحة المفاتيح", "shape"},
+            {R.drawable.ic_ms_font_download, "الخط", "font"},
+            {R.drawable.ic_ms_height, "حجم لوحة المفاتيح", "size"},
+            {R.drawable.ic_ms_format_size, "حجم الخط", "fontsize"},
+            {R.drawable.ic_ms_volume_up, "صوت لوحة المفاتيح", "sound"},
+            {R.drawable.ic_ms_light_mode, "إضاءة لوحة المفاتيح", "light"},
+            {R.drawable.ic_ms_language, "اللغات ولوحة المفاتيح", "langs"},
+            {R.drawable.ic_ms_numbers, "صف الأرقام", "numrow"},
+            {R.drawable.ic_ms_numbers, "لوحة الأرقام الكبيرة", "numpad"},
+            {R.drawable.ic_ms_text_select_start, "مؤشر الكتابة", "cursor"},
+            {R.drawable.ic_ms_tune, "تخصيص شريط الأدوات", "toolbar"},
+            {R.drawable.ic_ms_spellcheck, "التصحيح والاقتراحات", "correct"},
+            {R.drawable.ic_ms_auto_awesome, "زخرفة", "decor"},
+            {R.drawable.ic_ms_keyboard_capslock, "الكتابة بحرف كبير", "caps"},
+            {R.drawable.ic_ms_gesture, "الكتابة بالتمرير", "swipe"},
+            {R.drawable.ic_ms_translate, "مشاركة للترجمة", "translate"},
+            {R.drawable.ic_ms_calculate, "حاسبة", "calc"},
+            {R.drawable.ic_ms_assignment, "الحافظة", "clip"},
+            {R.drawable.ic_ms_format_quote, "الجمل المستخدمة", "used"},
+            {R.drawable.ic_ms_keyboard, "طريقة اليد الواحدة", "onehand"},
+            {R.drawable.ic_ms_help, "الأسئلة الشائعة", "faq"},
+            {R.drawable.ic_ms_star, "قيّمنا", "rate"},
+            {R.drawable.ic_ms_favorite, "تابعنا", "follow"},
+            {R.drawable.ic_ms_share, "مشاركة", "share"},
+            {R.drawable.ic_ms_bug_report, "تقرير الأخطاء", "bug"},
+            {R.drawable.ic_ms_settings, "المزيد من الإعدادات", "more"},
+        };
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(4), dp(6), dp(4), dp(8));
+        int perRow = 4;
+        for (int i = 0; i < tiles.length; i += perRow) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            for (int j = i; j < Math.min(i + perRow, tiles.length); j++) {
+                View tile = settingsTile(theme, (Integer) tiles[j][0],
+                        (String) tiles[j][1], (String) tiles[j][2]);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(3), dp(5), dp(3), dp(5));
+                row.addView(tile, lp);
+            }
+            for (int j = Math.min(i + perRow, tiles.length); j < i + perRow; j++)
+                row.addView(new View(this),
+                        new LinearLayout.LayoutParams(0, dp(10), 1f));
+            body.addView(row);
+        }
+        scroll.addView(body);
+        emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    private void onSettingsTile(String page) {
+        switch (page) {
+            case "numpad":
+                mode = MODE_NUMPAD;
+                break;
+            case "calc":
+                mode = MODE_CALC;
+                break;
+            case "clip":
+                clipTab = 0;
+                mode = MODE_CLIPBOARD;
+                break;
+            case "used":
+                clipTab = 1;
+                mode = MODE_CLIPBOARD;
+                break;
+            case "decor":
+                clipTab = 2;
+                mode = MODE_CLIPBOARD;
+                break;
+            case "more":
+                openSettings();
+                return;
+            case "translate":
+                shareForTranslate();
+                return;
+            case "rate":
+                openUrl("https://github.com/devmishari2007/Keyboardy",
+                        "GitHub");
+                return;
+            case "follow":
+                openUrl("https://t.me/TheLoneSpiderDev", "قناة تيليغرام");
+                return;
+            case "share":
+                shareText("كيبوردي — لوحة مفاتيح عربية/إنجليزية خفيفة "
+                        + "بلا إنترنت، من Dev Mishari:\n"
+                        + "https://github.com/devmishari2007/Keyboardy",
+                        "مشاركة كيبوردي");
+                return;
+            case "bug":
+                shareText("تقرير خطأ — كيبوردي v4.1\nالجهاز: \n"
+                        + "المشكلة: \nخطوات إعادة المشكلة: ",
+                        "تقرير الأخطاء");
+                return;
+            default:
+                settingsPage = page;
+                break;
+        }
+        refreshKeyboard();
+    }
+
+    private void openUrl(String url, String label) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "ما لقينا تطبيقًا يفتح " + label
+                    + " على هاتفك الآن.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void shareText(String text, String title) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TEXT, text);
+            Intent chooser = Intent.createChooser(intent, title);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(chooser);
+        } catch (Exception e) {
+            Toast.makeText(this, "المشاركة غير متوفرة على هذا الجهاز",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** No internet in this keyboard, so translation is an honest hand-off:
+     *  the selected (or clipboard) text is shared to a translation app
+     *  the user picks. Nothing is sent anywhere by us. */
+    private void shareForTranslate() {
+        InputConnection ic = getCurrentInputConnection();
+        String text = null;
+        if (ic != null) {
+            CharSequence selected = ic.getSelectedText(0);
+            if (selected != null && selected.length() > 0)
+                text = selected.toString();
+        }
+        if (text == null) text = clipboardText();
+        if (text == null || text.trim().length() == 0) {
+            Toast.makeText(this, "حدّد نصًا أو انسخه أولًا، وبعدها شاركه "
+                    + "لتطبيق ترجمة تختاره", Toast.LENGTH_LONG).show();
+            return;
+        }
+        shareText(text, "مشاركة للترجمة");
+    }
+
+    // settings sub-pages: rows that adjust the real preference in place
+
+    private LinearLayout settingsBody(Prefs.Theme theme, String title) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        Button back = stripButton("‹ الإعدادات", theme.accent, true);
+        back.setOnClickListener(v -> {
+            settingsPage = null;
+            refreshKeyboard();
+        });
+        header.addView(back);
+        header.addView(panelTitle(theme, title));
+        emojiPanel.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(8), dp(2), dp(8), dp(10));
+        scroll.addView(body);
+        emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return body;
+    }
+
+    private void settingRow(LinearLayout body, Prefs.Theme theme, String label,
+                            String value, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(value == null ? label : label + "   •   " + value);
+        b.setTextColor(theme.suggestText);
+        b.setTextSize(15);
+        b.setAllCaps(false);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setBackground(tileBackground(theme, false));
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        if (click != null) b.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        lp.setMargins(dp(2), dp(3), dp(2), dp(3));
+        body.addView(b, lp);
+    }
+
+    private void toggleRow(LinearLayout body, Prefs.Theme theme, String label,
+                           String key, boolean def) {
+        boolean on = prefs.getBool(key, def);
+        settingRow(body, theme, label, on ? "مفعّل ✓" : "متوقف", v -> {
+            feedback();
+            prefs.putBool(key, !prefs.getBool(key, def));
+            refreshKeyboard();
+        });
+    }
+
+    private void stepperRow(LinearLayout body, Prefs.Theme theme, String label,
+                            String key, int def, int lo, int hi, int step,
+                            String unit) {
+        int value = Prefs.clamp(prefs.getInt(key, def), lo, hi);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(tileBackground(theme, false));
+        TextView text = new TextView(this);
+        text.setText(label + "   •   " + value + unit);
+        text.setTextColor(theme.suggestText);
+        text.setTextSize(15);
+        text.setPadding(dp(14), 0, dp(6), 0);
+        row.addView(text, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        Button minus = stripButton("−", theme.accent, true);
+        minus.setTextSize(20);
+        minus.setOnClickListener(v -> {
+            feedback();
+            prefs.putInt(key, Prefs.clamp(
+                    prefs.getInt(key, def) - step, lo, hi));
+            refreshKeyboard();
+        });
+        row.addView(minus, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        Button plus = stripButton("+", theme.accent, true);
+        plus.setTextSize(20);
+        plus.setOnClickListener(v -> {
+            feedback();
+            prefs.putInt(key, Prefs.clamp(
+                    prefs.getInt(key, def) + step, lo, hi));
+            refreshKeyboard();
+        });
+        row.addView(plus, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        lp.setMargins(dp(2), dp(3), dp(2), dp(3));
+        body.addView(row, lp);
+    }
+
+    private void noteRow(LinearLayout body, Prefs.Theme theme, String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(theme.hint);
+        t.setTextSize(13);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        body.addView(t);
+    }
+
+    private void buildSettingsPage(Prefs.Theme theme, String page) {
+        LinearLayout body;
+        switch (page) {
+            case "shape": {
+                body = settingsBody(theme, "شكل لوحة المفاتيح");
+                for (Prefs.Theme t : Prefs.THEMES) {
+                    final String id = t.id;
+                    settingRow(body, theme, t.name,
+                            id.equals(prefs.theme()) ? "الحالي ✓" : null, v -> {
+                                feedback();
+                                prefs.putString(Prefs.THEME, id);
+                                refreshKeyboard();
+                            });
+                }
+                break;
+            }
+            case "font": {
+                body = settingsBody(theme, "الخط");
+                String[] names = {"الافتراضي", "كلاسيكي (Serif)",
+                        "أحادي (Mono)", "عريض"};
+                for (int i = 0; i < names.length; i++) {
+                    final int idx = i;
+                    settingRow(body, theme, names[i],
+                            prefs.fontStyle() == idx ? "الحالي ✓" : null, v -> {
+                                feedback();
+                                prefs.putInt(Prefs.FONT_STYLE, idx);
+                                refreshKeyboard();
+                            });
+                }
+                break;
+            }
+            case "size": {
+                body = settingsBody(theme, "حجم لوحة المفاتيح");
+                stepperRow(body, theme, "ارتفاع الصف", Prefs.ROW_HEIGHT_DP,
+                        56, 44, 68, 2, "dp");
+                stepperRow(body, theme, "فجوات أفقية", Prefs.GAP_H,
+                        4, 0, 10, 1, "dp");
+                stepperRow(body, theme, "فجوات عمودية", Prefs.GAP_V,
+                        4, 0, 12, 1, "dp");
+                stepperRow(body, theme, "استدارة الزوايا", Prefs.CORNER,
+                        8, 0, 24, 2, "dp");
+                break;
+            }
+            case "fontsize": {
+                body = settingsBody(theme, "حجم الخط");
+                stepperRow(body, theme, "حجم حروف المفاتيح",
+                        Prefs.FONT_SCALE, 100, 70, 140, 5, "%");
+                stepperRow(body, theme, "حجم التلميحات الصغيرة",
+                        Prefs.HINT_SCALE, 100, 60, 160, 10, "%");
+                toggleRow(body, theme, "إظهار التلميحات",
+                        Prefs.SHOW_HINTS, true);
+                break;
+            }
+            case "sound": {
+                body = settingsBody(theme, "صوت لوحة المفاتيح");
+                settingRow(body, theme, "نوع الصوت",
+                        Prefs.SOUND_NAMES[prefs.soundStyle()], v -> {
+                            feedback();
+                            prefs.putInt(Prefs.SOUND_STYLE,
+                                    (prefs.soundStyle() + 1) % Prefs.SOUND_NAMES.length);
+                            refreshKeyboard();
+                        });
+                stepperRow(body, theme, "مستوى الصوت", Prefs.SOUND_VOLUME,
+                        60, 0, 100, 10, "%");
+                toggleRow(body, theme, "الاهتزاز عند الضغط",
+                        Prefs.VIBRATE, true);
+                stepperRow(body, theme, "قوة الاهتزاز", Prefs.VIBRATE_MS,
+                        18, 1, 120, 4, "ms");
+                break;
+            }
+            case "light": {
+                body = settingsBody(theme, "إضاءة لوحة المفاتيح");
+                stepperRow(body, theme, "السطوع", Prefs.THEME_BRIGHTNESS,
+                        0, -60, 60, 10, "%");
+                noteRow(body, theme, "يفتّح أو يغمّق ألوان الثيم الحالي "
+                        + "مباشرة داخل الكيبورد.");
+                break;
+            }
+            case "langs": {
+                body = settingsBody(theme, "اللغات ولوحة المفاتيح");
+                settingRow(body, theme, "اللغة الحالية",
+                        arabic ? "العربية" : "English", v -> {
+                            feedback();
+                            setLanguage(!arabic, true);
+                            settingsPage = "langs";
+                            mode = MODE_SETTINGS;
+                            refreshKeyboard();
+                        });
+                for (int i = 0; i < Prefs.AR_LAYOUT_NAMES.length; i++) {
+                    final int idx = i;
+                    settingRow(body, theme, Prefs.AR_LAYOUT_NAMES[i],
+                            prefs.arLayout() == idx ? "الحالي ✓" : null, v -> {
+                                feedback();
+                                prefs.putInt(Prefs.AR_LAYOUT, idx);
+                                refreshKeyboard();
+                            });
+                }
+                toggleRow(body, theme, "إنجليزي تلقائيًا في البريد والروابط",
+                        Prefs.AUTO_EN_FIELDS, false);
+                noteRow(body, theme, "اسحب المسافة يمينًا أو يسارًا لتبديل "
+                        + "اللغة بسرعة.");
+                break;
+            }
+            case "numrow": {
+                body = settingsBody(theme, "صف الأرقام");
+                toggleRow(body, theme, "صف أرقام فوق الحروف",
+                        Prefs.NUMBER_ROW, false);
+                settingRow(body, theme, "فتح لوحة الأرقام الكبيرة", null,
+                        v -> { mode = MODE_NUMPAD; refreshKeyboard(); });
+                noteRow(body, theme, "أو اضغط مطولًا على مفتاح 123.");
+                break;
+            }
+            case "cursor": {
+                body = settingsBody(theme, "أداة المؤشر");
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                Button left = stripButton("‹ يسار", theme.suggestText, true);
+                left.setBackground(tileBackground(theme, false));
+                left.setOnClickListener(v -> { feedback(); cursorMove(true); });
+                row.addView(left, new LinearLayout.LayoutParams(0, dp(56), 1f));
+                Button right = stripButton("يمين ›", theme.suggestText, true);
+                right.setBackground(tileBackground(theme, false));
+                right.setOnClickListener(v -> { feedback(); cursorMove(false); });
+                row.addView(right, new LinearLayout.LayoutParams(0, dp(56), 1f));
+                body.addView(row);
+                settingRow(body, theme, "وضع التحديد",
+                        selectMode ? "مفعّل ✓" : "متوقف", v -> {
+                            feedback();
+                            selectMode = !selectMode;
+                            refreshKeyboard();
+                        });
+                settingRow(body, theme, "تحديد الكل", null,
+                        v -> contextAction(android.R.id.selectAll));
+                settingRow(body, theme, "نسخ", null,
+                        v -> contextAction(android.R.id.copy));
+                settingRow(body, theme, "قص", null,
+                        v -> contextAction(android.R.id.cut));
+                settingRow(body, theme, "لصق", null, v -> pasteClipboard());
+                toggleRow(body, theme, "أزرار الصوت تحرك المؤشر",
+                        Prefs.VOLUME_KEYS_CURSOR, false);
+                break;
+            }
+            case "toolbar": {
+                body = settingsBody(theme, "تخصيص شريط الأدوات");
+                settingRow(body, theme, "حجم شريط الاقتراحات",
+                        Prefs.SUGGEST_SIZE_NAMES[prefs.suggestSize()], v -> {
+                            feedback();
+                            prefs.putInt(Prefs.SUGGEST_SIZE,
+                                    (prefs.suggestSize() + 1) % 4);
+                            refreshKeyboard();
+                        });
+                toggleRow(body, theme, "زر الإيموجي بالشريط العلوي",
+                        Prefs.TOP_EMOJI, true);
+                toggleRow(body, theme, "زر الميكروفون بالشريط العلوي",
+                        Prefs.TOP_MIC, true);
+                toggleRow(body, theme, "صف العبارات السريعة",
+                        Prefs.ROW_PHRASES, true);
+                toggleRow(body, theme, "صف الإيموجي السريع",
+                        Prefs.ROW_EMOJI_QUICK, false);
+                toggleRow(body, theme, "صف الزخرفة", Prefs.ROW_DECOR, false);
+                break;
+            }
+            case "correct": {
+                body = settingsBody(theme, "التصحيح والاقتراحات");
+                toggleRow(body, theme, "الاقتراحات", Prefs.SHOW_SUGGESTIONS, true);
+                toggleRow(body, theme, "التصحيح التلقائي",
+                        Prefs.AUTO_CORRECT, false);
+                toggleRow(body, theme, "إصلاحات سريعة", Prefs.QUICK_FIXES, true);
+                toggleRow(body, theme, "تعلّم كلماتي", Prefs.LEARN_WORDS, true);
+                toggleRow(body, theme, "تنبؤ الكلمة التالية",
+                        Prefs.BIGRAM_ON, true);
+                toggleRow(body, theme, "مسافة تلقائية بعد علامات الترقيم",
+                        Prefs.AUTO_SPACE, true);
+                toggleRow(body, theme, "مسافتان = نقطة",
+                        Prefs.DOUBLE_SPACE_PERIOD, true);
+                toggleRow(body, theme, "حرف كبير تلقائيًا (إنجليزي)",
+                        Prefs.AUTO_CAP, true);
+                break;
+            }
+            case "caps": {
+                body = settingsBody(theme, "الكتابة بحرف كبير");
+                settingRow(body, theme, "تفعيل الحروف الكبيرة الآن",
+                        !arabic && shiftState == 2 ? "مفعّل ✓" : "متوقف", v -> {
+                            feedback();
+                            arabic = false;
+                            prefs.putString(Prefs.LANGUAGE, "en");
+                            shiftState = shiftState == 2 ? 0 : 2;
+                            mode = MODE_LETTERS;
+                            refreshKeyboard();
+                        });
+                toggleRow(body, theme, "حرف كبير في بداية الجملة",
+                        Prefs.AUTO_CAP, true);
+                break;
+            }
+            case "swipe": {
+                body = settingsBody(theme, "الكتابة بالتمرير");
+                toggleRow(body, theme, "الانزلاق بين الحروف يبدّل الحرف",
+                        Prefs.SLIDE_REPLACE, true);
+                stepperRow(body, theme, "حساسية إيماءات السحب",
+                        Prefs.GESTURE_SENSITIVITY, 100, 50, 200, 25, "%");
+                noteRow(body, theme, "بصدق: الانزلاق هنا يبدّل الحرف أثناء "
+                        + "التمرير، وسحب المسافة يبدّل اللغة. كتابة كلمة "
+                        + "كاملة بسحبة واحدة (glide) ليست موجودة بعد.");
+                break;
+            }
+            case "onehand": {
+                body = settingsBody(theme, "طريقة اليد الواحدة");
+                for (int i = 0; i < Prefs.BOARD_MODE_NAMES.length; i++) {
+                    final int idx = i;
+                    settingRow(body, theme, Prefs.BOARD_MODE_NAMES[i],
+                            prefs.boardMode() == idx ? "الحالي ✓" : null, v -> {
+                                feedback();
+                                prefs.putInt(Prefs.BOARD_MODE, idx);
+                                refreshKeyboard();
+                            });
+                }
+                stepperRow(body, theme, "عرض اللوحة", Prefs.BOARD_WIDTH_PCT,
+                        82, 65, 100, 3, "%");
+                noteRow(body, theme, "مطفأة افتراضيًا، ولا تتحرك اللوحة إلا "
+                        + "باختيارك من هنا.");
+                break;
+            }
+            case "faq": {
+                body = settingsBody(theme, "الأسئلة الشائعة");
+                noteRow(body, theme, "• تبديل اللغة: اسحب المسافة يمينًا "
+                        + "أو يسارًا، أو زر الكرة الأرضية.");
+                noteRow(body, theme, "• لوحة الأرقام الكبيرة: ضغط مطول "
+                        + "على 123، أو من الإعدادات، أو زر «أرقام» بصفحة الرموز.");
+                noteRow(body, theme, "• الحافظة محلية على جهازك فقط، "
+                        + "وتتوقف في حقول كلمة المرور، والقفل يوقف حفظها.");
+                noteRow(body, theme, "• لا إنترنت في الكيبورد: الترجمة "
+                        + "مشاركة نص لتطبيق تختاره، وGIF أونلاين غير موجود.");
+                noteRow(body, theme, "• الزخرفة: من تبويب «جمل مزخرفة» "
+                        + "بالحافظة، أو زخرف آخر كلمة من الأدوات.");
+                break;
+            }
+            default: {
+                settingsPage = null;
+                buildSettingsPanel(theme);
+                break;
+            }
+        }
+    }
+
+    // ---------- clipboard with tabs ----------
+
+    private List<String> usedSentences() {
+        List<String> out = new java.util.ArrayList<>(prefs.quickPhrases());
+        for (List<String> list : prefs.phrases().values())
+            for (String s : list) if (!out.contains(s)) out.add(s);
+        return out;
+    }
+
+    private List<String> decoratedSentences() {
+        List<String> out = new java.util.ArrayList<>();
+        for (List<String> list : prefs.phrases().values())
+            for (String s : list) if (!out.contains(s)) out.add(s);
+        for (String s : prefs.decorRow()) if (!out.contains(s)) out.add(s);
+        return out;
+    }
+
+    private void buildClipboardPanel(Prefs.Theme theme) {
+        emojiPanel.removeAllViews();
+        emojiPanel.setBackgroundColor(theme.bg);
+        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+
+        String[] tabs = {"الحافظة", "الجمل المستخدمة", "جمل مزخرفة 🔥",
+                "المفضلة"};
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        for (int i = 0; i < tabs.length; i++) {
+            final int idx = i;
+            Button tab = stripButton(tabs[i],
+                    i == clipTab ? theme.accent : theme.suggestText,
+                    i == clipTab);
+            tab.setTextSize(14);
+            tab.setOnClickListener(v -> {
+                feedback();
+                clipTab = idx;
+                clipMenuItem = null;
+                refreshKeyboard();
+            });
+            tabRow.addView(tab, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        }
+        emojiPanel.addView(tabRow);
+
+        List<String> pinned = prefs.clipPinned();
+        List<String> items = Logic.clipTabItems(clipTab, clipHistory(), pinned,
+                usedSentences(), decoratedSentences());
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        if (passwordField) {
+            noteRow(body, theme, "الحافظة متوقفة في حقول كلمة المرور.");
+        } else if (clipTab == 0 && !prefs.clipHistoryOn()) {
+            noteRow(body, theme, "سجل الحافظة متوقف من الإعدادات.");
+        } else if (items.isEmpty()) {
+            noteRow(body, theme, clipTab == 3
+                    ? "لا مفضلة بعد — ثبّت عنصرًا بدبوسه."
+                    : "لا عناصر بعد — انسخ شيئًا أثناء الكتابة.");
+        }
+        for (String item : items) {
+            final String value = item;
+            boolean isPinned = pinned.contains(value);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(tileBackground(theme, false));
+            ImageButton more = new ImageButton(this);
+            more.setImageDrawable(icons.sized(R.drawable.ic_ms_more_vert,
+                    theme.hint, dp(22)));
+            more.setContentDescription("خيارات العنصر");
+            more.setBackgroundColor(Color.TRANSPARENT);
+            more.setOnClickListener(v -> {
+                feedback();
+                clipMenuItem = value.equals(clipMenuItem) ? null : value;
+                refreshKeyboard();
+            });
+            row.addView(more, new LinearLayout.LayoutParams(dp(44), dp(52)));
+            ImageButton pin = new ImageButton(this);
+            pin.setImageDrawable(icons.sized(R.drawable.ic_ms_push_pin,
+                    isPinned ? theme.accent : theme.hint, dp(22)));
+            pin.setContentDescription(isPinned ? "إلغاء التثبيت" : "تثبيت");
+            pin.setBackgroundColor(Color.TRANSPARENT);
+            pin.setOnClickListener(v -> {
+                feedback();
+                prefs.saveClipPinned(Logic.togglePin(prefs.clipPinned(), value));
+                refreshKeyboard();
+            });
+            row.addView(pin, new LinearLayout.LayoutParams(dp(44), dp(52)));
+            TextView text = new TextView(this);
+            text.setText(value);
+            text.setTextColor(theme.suggestText);
+            text.setTextSize(15);
+            text.setSingleLine(true);
+            text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            text.setGravity(Gravity.CENTER_VERTICAL);
+            text.setPadding(dp(6), 0, dp(6), 0);
+            text.setOnClickListener(v -> {
+                feedback();
+                commitRaw(value);
+                mode = MODE_LETTERS;
+                refreshKeyboard();
+            });
+            row.addView(text, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
+            body.addView(row, lp);
+            if (value.equals(clipMenuItem)) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.setOrientation(LinearLayout.HORIZONTAL);
+                actions.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                Button paste = stripButton("لصق", theme.accent, true);
+                paste.setOnClickListener(v -> {
+                    feedback();
+                    commitRaw(value);
+                    clipMenuItem = null;
+                    mode = MODE_LETTERS;
+                    refreshKeyboard();
+                });
+                actions.addView(paste,
+                        new LinearLayout.LayoutParams(0, dp(44), 1f));
+                Button edit = stripButton("تعديل", theme.suggestText, false);
+                edit.setOnClickListener(v -> editClipItem(value));
+                actions.addView(edit,
+                        new LinearLayout.LayoutParams(0, dp(44), 1f));
+                Button delete = stripButton("حذف", theme.suggestText, false);
+                delete.setOnClickListener(v -> {
+                    feedback();
+                    deleteClipItem(value);
+                });
+                actions.addView(delete,
+                        new LinearLayout.LayoutParams(0, dp(44), 1f));
+                body.addView(actions);
+            }
+        }
+        scroll.addView(body);
+        emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // bottom bar: delete all / settings / lock / add / back to keys
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        bottom.setBackground(darkTileBg(theme));
+        Object[][] buttons = {
+            {R.drawable.ic_ms_delete, "حذف الكل"},
+            {R.drawable.ic_ms_settings, "الإعدادات"},
+            {prefs.clipLock() ? R.drawable.ic_ms_lock
+                    : R.drawable.ic_ms_lock_open,
+                    prefs.clipLock() ? "الحفظ مقفل" : "قفل الحفظ"},
+            {R.drawable.ic_ms_add, "إضافة جملة"},
+            {R.drawable.ic_ms_keyboard, "رجوع للكيبورد"},
+        };
+        for (int i = 0; i < buttons.length; i++) {
+            final int idx = i;
+            ImageButton b = new ImageButton(this);
+            b.setImageDrawable(icons.sized((Integer) buttons[i][0],
+                    idx == 2 && prefs.clipLock() ? theme.accent
+                            : theme.suggestText, dp(24)));
+            b.setContentDescription((String) buttons[i][1]);
+            b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            b.setBackgroundColor(Color.TRANSPARENT);
+            b.setOnClickListener(v -> {
+                feedback();
+                switch (idx) {
+                    case 0: confirmClearClip(); break;
+                    case 1:
+                        settingsPage = null;
+                        mode = MODE_SETTINGS;
+                        refreshKeyboard();
+                        break;
+                    case 2:
+                        prefs.putBool(Prefs.CLIP_LOCK, !prefs.clipLock());
+                        Toast.makeText(this, prefs.clipLock()
+                                ? "قفل الحافظة: توقف حفظ النسخ الجديد"
+                                : "فتح الحافظة: رجع حفظ النسخ",
+                                Toast.LENGTH_SHORT).show();
+                        refreshKeyboard();
+                        break;
+                    case 3: addClipSentence(); break;
+                    default:
+                        mode = MODE_LETTERS;
+                        refreshKeyboard();
+                        break;
+                }
+            });
+            bottom.addView(b, new LinearLayout.LayoutParams(0, dp(50), 1f));
+        }
+        emojiPanel.addView(bottom, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+    }
+
+    private void deleteClipItem(String value) {
+        List<String> history = new java.util.ArrayList<>(clipHistory());
+        history.remove(value);
+        clipCache = history;
+        prefs.saveClipHistory(history);
+        List<String> pinned = new java.util.ArrayList<>(prefs.clipPinned());
+        if (pinned.remove(value)) prefs.saveClipPinned(pinned);
+        List<String> quick = new java.util.ArrayList<>(prefs.quickPhrases());
+        if (quick.remove(value)) prefs.saveQuickPhrases(quick);
+        clipMenuItem = null;
+        refreshKeyboard();
+    }
+
+    private AlertDialog.Builder imeDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        return builder;
+    }
+
+    private void showImeDialog(AlertDialog dialog) {
+        try {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setType(
+                        android.view.WindowManager.LayoutParams
+                                .TYPE_APPLICATION_ATTACHED_DIALOG);
+                android.os.IBinder token = null;
+                if (getWindow() != null && getWindow().getWindow() != null)
+                    token = getWindow().getWindow().getAttributes().token;
+                if (token != null)
+                    dialog.getWindow().getAttributes().token = token;
+            }
+            dialog.show();
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر فتح النافذة هنا",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void confirmClearClip() {
+        AlertDialog dialog = imeDialog()
+                .setTitle("حذف كل الحافظة؟")
+                .setMessage("تُحذف العناصر غير المثبتة، والمثبتة "
+                        + "(المفضلة) تبقى.")
+                .setPositiveButton("حذف", (d, w) -> {
+                    List<String> kept = Logic.clearUnpinned(
+                            clipHistory(), prefs.clipPinned());
+                    clipCache = kept;
+                    prefs.saveClipHistory(kept);
+                    clipMenuItem = null;
+                    refreshKeyboard();
+                })
+                .setNegativeButton("إلغاء", null)
+                .create();
+        showImeDialog(dialog);
+    }
+
+    private void addClipSentence() {
+        EditText input = new EditText(this);
+        input.setHint("اكتب الجملة");
+        AlertDialog dialog = imeDialog()
+                .setTitle("إضافة جملة")
+                .setView(input)
+                .setPositiveButton("حفظ", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.length() == 0) return;
+                    List<String> quick = new java.util.ArrayList<>(
+                            prefs.quickPhrases());
+                    if (!quick.contains(text)) {
+                        quick.add(0, text);
+                        prefs.saveQuickPhrases(quick);
+                    }
+                    clipTab = 1;
+                    refreshKeyboard();
+                })
+                .setNegativeButton("إلغاء", null)
+                .create();
+        showImeDialog(dialog);
+    }
+
+    private void editClipItem(String value) {
+        EditText input = new EditText(this);
+        input.setText(value);
+        input.setSelection(value.length());
+        AlertDialog dialog = imeDialog()
+                .setTitle("تعديل العنصر")
+                .setView(input)
+                .setPositiveButton("حفظ", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.length() == 0 || text.equals(value)) return;
+                    List<String> history = new java.util.ArrayList<>();
+                    for (String s : clipHistory())
+                        history.add(s.equals(value) ? text : s);
+                    clipCache = history;
+                    prefs.saveClipHistory(history);
+                    List<String> pinned = new java.util.ArrayList<>();
+                    for (String s : prefs.clipPinned())
+                        pinned.add(s.equals(value) ? text : s);
+                    prefs.saveClipPinned(pinned);
+                    List<String> quick = new java.util.ArrayList<>();
+                    for (String s : prefs.quickPhrases())
+                        quick.add(s.equals(value) ? text : s);
+                    prefs.saveQuickPhrases(quick);
+                    clipMenuItem = null;
+                    refreshKeyboard();
+                })
+                .setNegativeButton("إلغاء", null)
+                .create();
+        showImeDialog(dialog);
+    }
+
+    // ---------- calculator (inside the keyboard) ----------
+
+    private void buildCalcPanel(Prefs.Theme theme) {
+        emojiPanel.removeAllViews();
+        emojiPanel.setBackgroundColor(theme.bg);
+        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        TextView display = new TextView(this);
+        display.setText(calcExpr.length() == 0 ? "0" : calcExpr);
+        display.setTextSize(30);
+        display.setTypeface(Typeface.DEFAULT_BOLD);
+        display.setTextColor(theme.suggestText);
+        display.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        display.setSingleLine(true);
+        display.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        display.setPadding(dp(16), dp(4), dp(16), dp(2));
+        emojiPanel.addView(display, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+        TextView result = new TextView(this);
+        result.setText(calcResult);
+        result.setTextSize(19);
+        result.setTextColor(theme.accent);
+        result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        result.setPadding(dp(16), 0, dp(16), dp(4));
+        emojiPanel.addView(result, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)));
+
+        String[][] rows = {
+            {"C", "⌫", "%", "÷"},
+            {"7", "8", "9", "×"},
+            {"4", "5", "6", "-"},
+            {"1", "2", "3", "+"},
+            {"0", ".", "=", "إدراج"},
+        };
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(4), dp(2), dp(4), dp(6));
+        for (String[] rowKeys : rows) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            for (String key : rowKeys) {
+                final String k = key;
+                boolean gold = "÷×-+=إدراج".contains(k) || "C".equals(k);
+                Button b = new Button(this);
+                b.setText(k);
+                b.setTextSize(21);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+                b.setAllCaps(false);
+                b.setTextColor(gold ? Color.parseColor("#191204")
+                        : theme.suggestText);
+                b.setBackground(gold ? goldTileBg(theme) : darkTileBg(theme));
+                b.setOnClickListener(v -> { feedback(); onCalcKey(k); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, dp(52), 1f);
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(b, lp);
+            }
+            grid.addView(row);
+        }
+        emojiPanel.addView(grid, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
+
+    private void onCalcKey(String key) {
+        if ("C".equals(key)) {
+            calcExpr = "";
+            calcResult = "";
+        } else if ("⌫".equals(key)) {
+            if (calcExpr.length() > 0)
+                calcExpr = calcExpr.substring(0, calcExpr.length() - 1);
+            updateCalcResult();
+        } else if ("=".equals(key)) {
+            double v = Logic.calculate(calcExpr);
+            calcResult = Double.isNaN(v) ? "خطأ في العملية"
+                    : "= " + Logic.formatCalcResult(v);
+        } else if ("إدراج".equals(key)) {
+            double v = Logic.calculate(calcExpr);
+            if (Double.isNaN(v)) {
+                Toast.makeText(this, "اكتب عملية صحيحة أولًا",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            commitRaw(Logic.formatCalcResult(v));
+            mode = MODE_LETTERS;
+        } else {
+            calcExpr += key;
+            updateCalcResult();
+        }
+        refreshKeyboard();
+    }
+
+    private void updateCalcResult() {
+        double v = Logic.calculate(calcExpr);
+        calcResult = Double.isNaN(v) || calcExpr.length() == 0 ? ""
+                : "= " + Logic.formatCalcResult(v);
+    }
+
+    // ---------- big number pad (like the reference) ----------
+
+    private final android.os.Handler numpadHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable numpadRepeat;
+
+    private void buildNumpadPanel(Prefs.Theme theme) {
+        emojiPanel.removeAllViews();
+        emojiPanel.setBackgroundColor(theme.bg);
+        final FrameLayout wrap = new FrameLayout(this);
+        LinearLayout main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.HORIZONTAL);
+        main.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        main.setPadding(dp(3), dp(3), dp(3), dp(3));
+
+        // scrollable symbol column on the side
+        ScrollView sideScroll = new ScrollView(this);
+        sideScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        String[] symbols = {".", ",", "+", "×", "/", ")", "(", "%", "٪",
+                "-", "$", ":", ";", "!", "؟", "*", "#", "@", "="};
+        for (String sym : symbols) {
+            final String s = sym;
+            Button b = new Button(this);
+            b.setText(s);
+            b.setTextSize(19);
+            b.setTextColor(theme.suggestText);
+            b.setAllCaps(false);
+            b.setBackground(darkTileBg(theme));
+            b.setOnClickListener(v -> { feedback(); commitRaw(s); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    dp(56), dp(50));
+            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            side.addView(b, lp);
+        }
+        Button letters = new Button(this);
+        letters.setText(arabic ? "ابج" : "ABC");
+        letters.setTextSize(15);
+        letters.setTypeface(Typeface.DEFAULT_BOLD);
+        letters.setTextColor(Color.parseColor("#191204"));
+        letters.setAllCaps(false);
+        letters.setBackground(goldTileBg(theme));
+        letters.setOnClickListener(v -> {
+            feedback();
+            mode = MODE_LETTERS;
+            refreshKeyboard();
+        });
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                dp(56), dp(50));
+        llp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        side.addView(letters, llp);
+        sideScroll.addView(side);
+        main.addView(sideScroll, new LinearLayout.LayoutParams(
+                dp(62), LinearLayout.LayoutParams.MATCH_PARENT));
+
+        // big digits
+        boolean arabicDigits = prefs.numpadArabic();
+        LinearLayout digits = new LinearLayout(this);
+        digits.setOrientation(LinearLayout.VERTICAL);
+        String[][] digitRows = {
+            {"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"},
+            {"", "0", ""},
+        };
+        for (String[] rowKeys : digitRows) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            for (String key : rowKeys) {
+                if (key.length() == 0) {
+                    // bottom-left: back to letters; bottom-right: symbols
+                    boolean leftCell = row.getChildCount() == 0;
+                    Button b = new Button(this);
+                    b.setText(leftCell ? (arabic ? "ابج" : "ABC") : ".");
+                    b.setTextSize(16);
+                    b.setTypeface(Typeface.DEFAULT_BOLD);
+                    b.setAllCaps(false);
+                    b.setTextColor(Color.parseColor("#191204"));
+                    b.setBackground(goldTileBg(theme));
+                    b.setOnClickListener(v -> {
+                        feedback();
+                        if (leftCell) { mode = MODE_LETTERS; refreshKeyboard(); } else commitRaw(".");
+                        refreshKeyboard();
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            0, dp(58), 1f);
+                    lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                    row.addView(b, lp);
+                    continue;
+                }
+                final String digit = arabicDigits
+                        ? Logic.toArabicDigits(key) : key;
+                Button b = new Button(this);
+                b.setText(digit);
+                b.setTextSize(26);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+                b.setAllCaps(false);
+                b.setTextColor(theme.suggestText);
+                b.setBackground(darkTileBg(theme));
+                b.setOnClickListener(v -> { feedback(); commitRaw(digit); });
+                b.setOnTouchListener((v, event) -> {
+                    if (event.getAction() == MotionEvent.ACTION_DOWN)
+                        showNumpadBubble(wrap, theme, digit, v);
+                    else if (event.getAction() == MotionEvent.ACTION_UP
+                            || event.getAction() == MotionEvent.ACTION_CANCEL)
+                        hideNumpadBubble(wrap);
+                    return false;
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, dp(58), 1f);
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                row.addView(b, lp);
+            }
+            digits.addView(row);
+        }
+        main.addView(digits, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+
+        // gold action column: delete / digit-script toggle / space /
+        // symbols / editor action (search, send, enter…)
+        LinearLayout gold = new LinearLayout(this);
+        gold.setOrientation(LinearLayout.VERTICAL);
+        ImageButton delete = new ImageButton(this);
+        delete.setImageDrawable(icons.sized(R.drawable.ic_ms_backspace,
+                Color.parseColor("#191204"), dp(26)));
+        delete.setContentDescription("حذف");
+        delete.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+        delete.setBackground(goldTileBg(theme));
+        delete.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                feedback();
+                deleteBefore();
+                afterEdit();
+                numpadRepeat = new Runnable() {
+                    @Override public void run() {
+                        deleteBefore();
+                        afterEdit();
+                        numpadHandler.postDelayed(this, 70);
+                    }
+                };
+                numpadHandler.postDelayed(numpadRepeat, 380);
+                return true;
+            }
+            if (event.getAction() == MotionEvent.ACTION_UP
+                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                if (numpadRepeat != null)
+                    numpadHandler.removeCallbacks(numpadRepeat);
+                numpadRepeat = null;
+                return true;
+            }
+            return false;
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                dp(74), 0, 1f);
+        dlp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        gold.addView(delete, dlp);
+
+        Button toggle = new Button(this);
+        toggle.setText(arabicDigits ? "1234" : "١٢٣٤");
+        toggle.setTextSize(17);
+        toggle.setTypeface(Typeface.DEFAULT_BOLD);
+        toggle.setAllCaps(false);
+        toggle.setTextColor(Color.parseColor("#191204"));
+        toggle.setBackground(goldTileBg(theme));
+        toggle.setOnClickListener(v -> {
+            feedback();
+            prefs.putBool(Prefs.NUMPAD_ARABIC, !prefs.numpadArabic());
+            refreshKeyboard();
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                dp(74), 0, 1f);
+        tlp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        gold.addView(toggle, tlp);
+
+        Button space = new Button(this);
+        space.setText("␣");
+        space.setTextSize(20);
+        space.setAllCaps(false);
+        space.setTextColor(Color.parseColor("#191204"));
+        space.setBackground(goldTileBg(theme));
+        space.setOnClickListener(v -> { feedback(); commitRaw(" "); });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                dp(74), 0, 1f);
+        slp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        gold.addView(space, slp);
+
+        Button sym = new Button(this);
+        sym.setText("@؟!");
+        sym.setTextSize(16);
+        sym.setTypeface(Typeface.DEFAULT_BOLD);
+        sym.setAllCaps(false);
+        sym.setTextColor(Color.parseColor("#191204"));
+        sym.setBackground(goldTileBg(theme));
+        sym.setOnClickListener(v -> {
+            feedback();
+            mode = MODE_SYMBOLS;
+            refreshKeyboard();
+        });
+        LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(
+                dp(74), 0, 1f);
+        ylp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        gold.addView(sym, ylp);
+
+        // editor action: search icon in search fields, else enter/send
+        if (enterAction == EditorInfo.IME_ACTION_SEARCH) {
+            ImageButton action = new ImageButton(this);
+            action.setImageDrawable(icons.sized(R.drawable.ic_ms_search,
+                    Color.parseColor("#191204"), dp(26)));
+            action.setContentDescription("بحث");
+            action.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            action.setBackground(goldTileBg(theme));
+            action.setOnClickListener(v -> { feedback(); handleEnter(); });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    dp(74), 0, 1f);
+            alp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            gold.addView(action, alp);
+        } else {
+            Button action = new Button(this);
+            action.setText("↵".equals(enterLabel) ? "إدخال" : enterLabel);
+            action.setTextSize(16);
+            action.setTypeface(Typeface.DEFAULT_BOLD);
+            action.setAllCaps(false);
+            action.setTextColor(Color.parseColor("#191204"));
+            action.setBackground(goldTileBg(theme));
+            action.setOnClickListener(v -> { feedback(); handleEnter(); });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    dp(74), 0, 1f);
+            alp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            gold.addView(action, alp);
+        }
+        main.addView(gold, new LinearLayout.LayoutParams(
+                dp(80), LinearLayout.LayoutParams.MATCH_PARENT));
+
+        wrap.addView(main, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+        emojiPanel.addView(wrap, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private TextView numpadBubble;
+
+    private void showNumpadBubble(FrameLayout wrap, Prefs.Theme theme,
+                                  String digit, View anchor) {
+        hideNumpadBubble(wrap);
+        numpadBubble = new TextView(this);
+        numpadBubble.setText(digit);
+        numpadBubble.setTextSize(30);
+        numpadBubble.setTypeface(Typeface.DEFAULT_BOLD);
+        numpadBubble.setTextColor(theme.text);
+        numpadBubble.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#171410"));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(2), theme.accent);
+        numpadBubble.setBackground(bg);
+        int[] loc = new int[2];
+        int[] wrapLoc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        wrap.getLocationOnScreen(wrapLoc);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(62), dp(62));
+        lp.leftMargin = Math.max(dp(2), Math.min(
+                loc[0] - wrapLoc[0] + anchor.getWidth() / 2 - dp(31),
+                wrap.getWidth() - dp(64)));
+        lp.topMargin = Math.max(dp(2),
+                loc[1] - wrapLoc[1] - dp(68));
+        wrap.addView(numpadBubble, lp);
+    }
+
+    private void hideNumpadBubble(FrameLayout wrap) {
+        if (numpadBubble != null && numpadBubble.getParent() == wrap)
+            wrap.removeView(numpadBubble);
+        numpadBubble = null;
+    }
+
 }

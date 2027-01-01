@@ -26,6 +26,7 @@ public final class Layouts {
     public static final int A_SETTINGS = 13;
     public static final int A_MIC = 14;
     public static final int A_PHRASES = 15;
+    public static final int A_NUMPAD = 16;      // big number pad (v4.1)
 
     public static final class Key {
         public String label;
@@ -326,10 +327,11 @@ public final class Layouts {
             l.row(k("@"), k("#"), k("$").alt("﷼", "د.ك"), k("_"),
                     k("&"), k("-").alt("–", "—"), k("+"),
                     k("("), k(")"), k("/").alt("\\"));
-            l.row(fn(">\\=", A_SYMBOLS2, 1.5f).gold(),
+            l.row(fn(">\\=", A_SYMBOLS2, 1.4f).gold(),
                     k("*"), k("\"").alt("“", "”"), k("'").alt("‘", "’"),
                     k(":").alt("؛"), k("؛"), k("!").alt("¡"),
-                    k("؟").alt("?"), goldDelete(1.5f));
+                    k("؟").alt("?"), fn("أرقام", A_NUMPAD, 1.3f).gold(),
+                    goldDelete(1.4f));
         } else {
             l.row(numberRow(false));
             l.row(k("£"), k("€").alt("¢"), k("ج.م").alt("ر.س", "د.إ", "¥", "₹"),
@@ -338,9 +340,10 @@ public final class Layouts {
             l.row(fn("←", A_SYMBOLS, 1.0f).gold(),
                     k("^"), k("°"), k("{"), k("}"), k("["), k("]"),
                     k("<"), k(">"), k("\\"));
-            l.row(fn("\u200E؟١٢٣", A_SYMBOLS, 1.5f).gold(),
+            l.row(fn("\u200E؟١٢٣", A_SYMBOLS, 1.4f).gold(),
                     k("∆"), k("©"), k("®"), k("™"), k("✓"),
-                    k("§"), k("¶"), goldDelete(1.5f));
+                    k("§"), k("¶"), fn("أرقام", A_NUMPAD, 1.3f).gold(),
+                    goldDelete(1.4f));
         }
         l.row(BOTTOM_FACTOR, bottomRowV4(arabic, enterLabel, spaceLabel, page2 ? 2 : 1));
         return l;

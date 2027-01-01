@@ -356,6 +356,51 @@ public final class LogicTests {
                             && (k.text == null || k.text.length() == 0)) allText = false;
         check("all char keys commit text", allText);
 
+
+        // ---- v4.1: big number pad entry, digits, calculator, clip tabs ----
+        check("sym1 numpad key", sym1.rows.get(3).keys.get(8).action
+                == Layouts.A_NUMPAD && sym1.rows.get(3).keys.get(8).gold);
+        check("sym1 delete after numpad", sym1.rows.get(3).keys.get(9).action
+                == Layouts.A_DELETE && sym1.rows.get(3).keys.get(9).gold);
+        check("sym2 numpad key", sym2.rows.get(3).keys.get(8).action
+                == Layouts.A_NUMPAD);
+        eq("arabic digits", "١٢٣٤٥٦٧٨٩٠", Logic.toArabicDigits("1234567890"));
+        eq("western digits", "1234567890", Logic.toWesternDigits("١٢٣٤٥٦٧٨٩٠"));
+        eq("digits mixed kept", "a١b", Logic.toArabicDigits("a1b"));
+        check("calc precedence", Logic.calculate("2+3×4") == 14);
+        check("calc parens", Logic.calculate("(2+3)×4") == 20);
+        check("calc divide", Logic.calculate("١٠÷٤") == 2.5);
+        check("calc unary", Logic.calculate("-5+8") == 3);
+        check("calc percent op", Logic.calculate("10%3") == 1);
+        check("calc decimal", Math.abs(Logic.calculate("1.5+1.5") - 3) < 1e-9);
+        check("calc malformed", Double.isNaN(Logic.calculate("2+")));
+        check("calc div zero", Double.isNaN(Logic.calculate("1÷0")));
+        check("calc garbage", Double.isNaN(Logic.calculate("abc")));
+        eq("calc format int", "14", Logic.formatCalcResult(14));
+        eq("calc format decimal", "2.5", Logic.formatCalcResult(2.5));
+        eq("calc format error", "خطأ", Logic.formatCalcResult(Double.NaN));
+        List<String> clipHist = Arrays.asList("أول", "ثاني", "ثالث");
+        List<String> pinned = Arrays.asList("ثاني");
+        eq("clip tab history pinned first", "ثاني",
+                Logic.clipTabItems(0, clipHist, pinned, null, null).get(0));
+        eq("clip tab history dedupe", 3,
+                Logic.clipTabItems(0, clipHist, pinned, null, null).size());
+        eq("clip tab favourites", pinned,
+                Logic.clipTabItems(3, clipHist, pinned, null, null));
+        eq("clip tab used", Arrays.asList("جملة"),
+                Logic.clipTabItems(1, clipHist, pinned,
+                        Arrays.asList("جملة", "جملة"), null));
+        eq("clip tab decorated", Arrays.asList("ـ✦ـ"),
+                Logic.clipTabItems(2, clipHist, pinned, null,
+                        Arrays.asList("ـ✦ـ")));
+        check("pin toggle on", Logic.togglePin(pinned, "أول").contains("أول")
+                && Logic.togglePin(pinned, "أول").size() == 2);
+        check("pin toggle off", Logic.togglePin(pinned, "ثاني").isEmpty());
+        eq("clear keeps pinned", pinned,
+                Logic.clearUnpinned(clipHist, pinned));
+        check("clear no pinned empties",
+                Logic.clearUnpinned(clipHist, new ArrayList<String>()).isEmpty());
+
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

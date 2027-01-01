@@ -1,5 +1,15 @@
 # سجل التغييرات / Changelog
 
+## v4.1
+- لوحة أرقام كبيرة: عمود رموز جانبي قابل للتمرير، أرقام كبيرة، عمود ذهبي (حذف متكرر، ١٢٣٤ لتبديل الأرقام عربية/غربية، مسافة، @؟!، زر بحث/إدخال) وفقاعة معاينة. الدخول بضغط مطول على 123 أو من الإعدادات أو زر «أرقام» بصفحة الرموز.
+- Big number pad: scrollable side symbol column, large digits, gold action column (repeating delete, ١٢٣٤ Arabic/Western digit toggle, space, @؟!, search/enter action) and a preview bubble. Open by long-pressing 123, from settings, or the symbols-page button.
+- الإعدادات شبكة بلاطات ذهبية كبيرة داخل الكيبورد نفسه، كل بلاطة تضبط إعدادها داخل اللوحة (شكل/خط/حجم/صوت/إضاءة/لغات/صف أرقام/مؤشر/شريط أدوات/تصحيح/زخرفة/حرف كبير/تمرير/يد واحدة/أسئلة/قيمنا/تابعنا/مشاركة/تقرير أخطاء) و«المزيد من الإعدادات» وحده يفتح التطبيق. حاسبة داخل اللوحة نتيجتها تُدرج.
+- Settings are a large gold tile grid inside the keyboard itself; every tile adjusts its setting in-panel (shape/font/size/sound/light/languages/number row/cursor/toolbar/correction/decoration/caps/swipe/one-hand/FAQ/rate/follow/share/bug report) and only “more settings” opens the app. Built-in calculator whose result can be inserted.
+- الحافظة بتبويبات (الحافظة/الجمل المستخدمة/جمل مزخرفة/المفضلة) مع تثبيت وقائمة عنصر (لصق/تعديل/حذف) وشريط سفلي (حذف الكل بتأكيد والمثبت يبقى، إعدادات، قفل يوقف الحفظ، إضافة جملة، رجوع). شريط التحرير يظهر داخل اللوحات، وشاشة الحروف تبقى شريطًا واحدًا.
+- Clipboard tabs (history/used sentences/decorated/favourites) with pinning, per-item paste/edit/delete, and a bottom bar (confirmed clear-all keeping pinned items, settings, save lock, add sentence, back). The edit toolbar shows inside panels; the letters screen keeps one top bar.
+- حدود صادقة: الترجمة مشاركة نص لتطبيق يختاره المستخدم (لا إنترنت)، والتمرير انزلاق يبدّل الحرف لا كتابة كلمة بسحبة واحدة، ولا بلاطة كيبورد متحرك.
+- Honest limits: translation shares text to an app the user picks (no internet), swipe is slide-to-replace-letter not full glide typing, and there is no moving-keyboard tile.
+
 ## v4.0
 - إعادة بناء الواجهة بتناسب الكيبوردات الحقيقية: شريط علوي واحد (~46dp) بقائمة أدوات وثلاث خانات اقتراحات وإيموجي وميكروفون، بدل شريطي أدوات + شريط اقتراحات.
 - Rebuilt to real-keyboard proportions: one top bar (~46dp) with a tools menu, three suggestion slots, emoji and microphone, replacing two toolbars plus a suggestion strip.

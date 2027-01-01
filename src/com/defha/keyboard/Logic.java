@@ -390,6 +390,170 @@ public final class Logic {
         return out;
     }
 
+
+    // ---------- v4.1: digits, calculator, clipboard tabs ----------
+
+    private static final String AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+    /** Western digits -> Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩). */
+    public static String toArabicDigits(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            sb.append(c >= '0' && c <= '9' ? AR_DIGITS.charAt(c - '0') : c);
+        }
+        return sb.toString();
+    }
+
+    /** Arabic-Indic digits -> western digits. */
+    public static String toWesternDigits(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            int idx = AR_DIGITS.indexOf(c);
+            sb.append(idx >= 0 ? (char) ('0' + idx) : c);
+        }
+        return sb.toString();
+    }
+
+    /** Clipboard panel tabs: 0 history, 1 used sentences,
+     *  2 decorated sentences, 3 favourites (pinned). Pinned items are
+     *  shown first in the history tab and are the favourites tab. */
+    public static List<String> clipTabItems(int tab, List<String> history,
+                                            List<String> pinned,
+                                            List<String> used,
+                                            List<String> decorated) {
+        List<String> out = new ArrayList<>();
+        List<String> src;
+        switch (tab) {
+            case 1: src = used; break;
+            case 2: src = decorated; break;
+            case 3: src = pinned; break;
+            default: src = null; break;
+        }
+        if (src != null) {
+            for (String s : src)
+                if (s != null && s.length() > 0 && !out.contains(s)) out.add(s);
+            return out;
+        }
+        if (pinned != null)
+            for (String s : pinned)
+                if (s != null && s.length() > 0 && !out.contains(s)) out.add(s);
+        if (history != null)
+            for (String s : history)
+                if (s != null && s.length() > 0 && !out.contains(s)) out.add(s);
+        return out;
+    }
+
+    /** Pin/unpin toggle; returns the new pinned list (newest first). */
+    public static List<String> togglePin(List<String> pinned, String item) {
+        List<String> out = new ArrayList<>();
+        if (item == null) return pinned == null ? out : new ArrayList<>(pinned);
+        boolean wasPinned = pinned != null && pinned.contains(item);
+        if (!wasPinned) out.add(item);
+        if (pinned != null)
+            for (String s : pinned)
+                if (s != null && !s.equals(item)) out.add(s);
+        return out;
+    }
+
+    /** History after "delete all": pinned items survive the cleanup. */
+    public static List<String> clearUnpinned(List<String> history,
+                                             List<String> pinned) {
+        List<String> out = new ArrayList<>();
+        if (history != null)
+            for (String s : history)
+                if (s != null && pinned != null && pinned.contains(s)
+                        && !out.contains(s)) out.add(s);
+        return out;
+    }
+
+    /** Small calculator: + - × ÷ % parentheses, Arabic or western
+     *  digits, unary minus. Returns NaN on any malformed expression. */
+    public static double calculate(String expr) {
+        if (expr == null) return Double.NaN;
+        String s = toWesternDigits(expr)
+                .replace('×', '*').replace('÷', '/')
+                .replace('−', '-').replace('٪', '%')
+                .replace(",", "").replace(" ", "");
+        if (s.length() == 0) return Double.NaN;
+        int[] pos = {0};
+        double v = parseExpr(s, pos);
+        if (pos[0] != s.length() || Double.isNaN(v) || Double.isInfinite(v))
+            return Double.NaN;
+        return v;
+    }
+
+    private static double parseExpr(String s, int[] pos) {
+        double v = parseTerm(s, pos);
+        while (pos[0] < s.length()) {
+            char c = s.charAt(pos[0]);
+            if (c != '+' && c != '-') break;
+            pos[0]++;
+            double rhs = parseTerm(s, pos);
+            if (Double.isNaN(rhs)) return Double.NaN;
+            v = c == '+' ? v + rhs : v - rhs;
+        }
+        return v;
+    }
+
+    private static double parseTerm(String s, int[] pos) {
+        double v = parseFactor(s, pos);
+        while (pos[0] < s.length()) {
+            char c = s.charAt(pos[0]);
+            if (c != '*' && c != '/' && c != '%') break;
+            pos[0]++;
+            double rhs = parseFactor(s, pos);
+            if (Double.isNaN(rhs)) return Double.NaN;
+            if (c == '*') v = v * rhs;
+            else if (c == '/') { if (rhs == 0) return Double.NaN; v = v / rhs; }
+            else { if (rhs == 0) return Double.NaN; v = v % rhs; }
+        }
+        return v;
+    }
+
+    private static double parseFactor(String s, int[] pos) {
+        if (pos[0] >= s.length()) return Double.NaN;
+        char c = s.charAt(pos[0]);
+        if (c == '-') { pos[0]++; double v = parseFactor(s, pos); return -v; }
+        if (c == '+') { pos[0]++; return parseFactor(s, pos); }
+        if (c == '(') {
+            pos[0]++;
+            double v = parseExpr(s, pos);
+            if (pos[0] >= s.length() || s.charAt(pos[0]) != ')') return Double.NaN;
+            pos[0]++;
+            return v;
+        }
+        int start = pos[0];
+        boolean dot = false;
+        while (pos[0] < s.length()) {
+            char d = s.charAt(pos[0]);
+            if (Character.isDigit(d)) pos[0]++;
+            else if (d == '.' && !dot) { dot = true; pos[0]++; }
+            else break;
+        }
+        if (start == pos[0]) return Double.NaN;
+        try {
+            return Double.parseDouble(s.substring(start, pos[0]));
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+    }
+
+    /** Calculator result formatting: integers without ".0", otherwise
+     *  up to 10 significant decimals with trailing zeros trimmed. */
+    public static String formatCalcResult(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "خطأ";
+        if (v == Math.floor(v) && Math.abs(v) < 1e15)
+            return String.valueOf((long) v);
+        String s = String.format(java.util.Locale.US, "%.10f", v);
+        while (s.contains(".") && s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
     // ---------- backup format ----------
 
     public static final int BACKUP_VERSION = 2;

@@ -79,6 +79,10 @@ public final class KeyboardView extends View {
             } else if (pressedKey.action == Layouts.A_SHIFT) {
                 longPressFired = true;
                 if (listener != null) listener.onAlternate("\u0001caps", false);
+            } else if (pressedKey.action == Layouts.A_SYMBOLS2) {
+                // long-press 123 opens the big number pad (v4.1)
+                longPressFired = true;
+                if (listener != null) listener.onAlternate("\u0001numpad", false);
             } else if (pressedKey.action == Layouts.A_SPACE) {
                 // microphone drawn on the space bar: long-press = voice input
                 longPressFired = true;
@@ -203,6 +207,19 @@ public final class KeyboardView extends View {
     }
 
     private boolean royal() { return theme != null && "royal".equals(theme.id); }
+
+    /** Key label typeface: user font-style choice (settings grid). */
+    private Typeface keyTypeface(Layouts.Key k) {
+        boolean bold = royal() && k.label.length() <= 2;
+        switch (prefs != null ? prefs.fontStyle() : 0) {
+            case 1: return bold ? Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    : Typeface.SERIF;
+            case 2: return bold ? Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    : Typeface.MONOSPACE;
+            case 3: return Typeface.DEFAULT_BOLD;
+            default: return bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT;
+        }
+    }
 
     private static int lighten(int color, float f) {
         int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
@@ -353,8 +370,7 @@ public final class KeyboardView extends View {
                     if (k.smallText) size = dp(15) * fontScale;
                     if (k.label.length() == 2) size = dp(16) * fontScale;
                     textPaint.setTextSize(size);
-                    textPaint.setTypeface(royal() && k.label.length() <= 2
-                            ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                    textPaint.setTypeface(keyTypeface(k));
                     String label = k.label;
                     float maxW = k.w - dp(6);
                     if (textPaint.measureText(label) > maxW) {
@@ -556,7 +572,10 @@ public final class KeyboardView extends View {
     }
 
     private boolean actsOnDown(Layouts.Key k) {
-        return k.action != Layouts.A_SPACE && k.action != Layouts.A_SYMBOLS;
+        // space, symbols and 123 act on release so their long-press
+        // (voice / settings / big number pad) can fire first
+        return k.action != Layouts.A_SPACE && k.action != Layouts.A_SYMBOLS
+                && k.action != Layouts.A_SYMBOLS2;
     }
 
     private boolean isCommittable(Layouts.Key k) {
@@ -667,7 +686,7 @@ public final class KeyboardView extends View {
                     }
                     // slide between letter keys: replace, don't double-type
                     Layouts.Key under = keyAt(x, y);
-                    if (under != null && under != pressedKey
+                    if (prefs.slideReplace() && under != null && under != pressedKey
                             && under.action == Layouts.A_CHAR && !under.smallText
                             && committedText != null && committedText.length() <= 2) {
                         Layouts.Key old = pressedKey;

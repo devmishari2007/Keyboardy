@@ -99,6 +99,15 @@ public final class Prefs {
     public static final String DATA_DECOR = "data_decor";
     public static final String DATA_BIGRAM = "data_bigram";
     public static final String DATA_CLIP = "data_clip";
+    // v4.1: in-keyboard settings grid, clipboard tabs, big number pad
+    public static final String DATA_CLIP_PINNED = "data_clip_pinned";
+    public static final String CLIP_LOCK = "clip_lock";         // pause clip saving
+    public static final String FONT_STYLE = "font_style";       // 0 default,1 serif,2 mono,3 bold
+    public static final String THEME_BRIGHTNESS = "theme_brightness"; // -60..60
+    public static final String SLIDE_REPLACE = "slide_replace"; // slide between letters
+    public static final String TOP_EMOJI = "top_emoji";         // top-bar emoji button
+    public static final String TOP_MIC = "top_mic";             // top-bar mic button
+    public static final String NUMPAD_ARABIC = "numpad_arabic"; // Arabic-Indic digits
 
     public static final String[] GESTURE_NAMES = Logic.GESTURE_NAMES;
     public static final String[] AR_LAYOUT_NAMES = {
@@ -242,6 +251,13 @@ public final class Prefs {
     public boolean extraRowsAll() { return getBool(EXTRA_ROWS_ALL, false); }
     public int extraRowActive() { return clamp(getInt(EXTRA_ROW_ACTIVE, 0), -1, 2); }
     public boolean clipHistoryOn() { return getBool(CLIP_HISTORY_ON, true); }
+    public boolean clipLock() { return getBool(CLIP_LOCK, false); }
+    public int fontStyle() { return clamp(getInt(FONT_STYLE, 0), 0, 3); }
+    public int themeBrightness() { return clamp(getInt(THEME_BRIGHTNESS, 0), -60, 60); }
+    public boolean slideReplace() { return getBool(SLIDE_REPLACE, true); }
+    public boolean topEmoji() { return getBool(TOP_EMOJI, true); }
+    public boolean topMic() { return getBool(TOP_MIC, true); }
+    public boolean numpadArabic() { return getBool(NUMPAD_ARABIC, false); }
 
     public static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -297,15 +313,36 @@ public final class Prefs {
         return THEMES[0];
     }
 
-    /** Theme with the user's custom color overrides applied. */
+    /** Theme with the user's custom color overrides and the in-keyboard
+     *  "keyboard light" brightness adjustment applied. */
     public Theme effectiveTheme() {
         Theme b = baseTheme();
+        int br = themeBrightness();
         return new Theme(b.id, b.name,
-                custom(CUSTOM_BG, b.bg), custom(CUSTOM_KEY, b.key),
-                custom(CUSTOM_KEY_FUNC, b.keyFunc), custom(CUSTOM_TEXT, b.text),
-                custom(CUSTOM_HINT, b.hint), custom(CUSTOM_ACCENT, b.accent),
-                custom(CUSTOM_SUGGEST_BG, b.suggestBg),
-                custom(CUSTOM_SUGGEST_TEXT, b.suggestText), b.pressed);
+                bright(custom(CUSTOM_BG, b.bg), br),
+                bright(custom(CUSTOM_KEY, b.key), br),
+                bright(custom(CUSTOM_KEY_FUNC, b.keyFunc), br),
+                bright(custom(CUSTOM_TEXT, b.text), br),
+                bright(custom(CUSTOM_HINT, b.hint), br),
+                bright(custom(CUSTOM_ACCENT, b.accent), br),
+                bright(custom(CUSTOM_SUGGEST_BG, b.suggestBg), br),
+                bright(custom(CUSTOM_SUGGEST_TEXT, b.suggestText), br),
+                bright(b.pressed, br));
+    }
+
+    private static int bright(int color, int pct) {
+        if (pct == 0) return color;
+        int r = Color.red(color), g = Color.green(color), bl = Color.blue(color);
+        if (pct > 0) {
+            float f = pct / 100f;
+            r += (int) ((255 - r) * f);
+            g += (int) ((255 - g) * f);
+            bl += (int) ((255 - bl) * f);
+        } else {
+            float f = 1f + pct / 100f;
+            r = (int) (r * f); g = (int) (g * f); bl = (int) (bl * f);
+        }
+        return Color.rgb(clamp(r, 0, 255), clamp(g, 0, 255), clamp(bl, 0, 255));
     }
 
     private int custom(String key, int fallback) {
@@ -450,6 +487,12 @@ public final class Prefs {
     public void saveClipHistory(List<String> list) { saveStringList(DATA_CLIP, list); }
     public void clearClipHistory() { remove(DATA_CLIP); }
 
+    /** Pinned clipboard items (= favourites); never removed by cleanup. */
+    public List<String> clipPinned() {
+        return stringList(DATA_CLIP_PINNED, new ArrayList<String>());
+    }
+    public void saveClipPinned(List<String> list) { saveStringList(DATA_CLIP_PINNED, list); }
+
     // ---------- backup ----------
 
     private static final String[] BACKUP_PREF_KEYS = {
@@ -463,7 +506,9 @@ public final class Prefs {
         AR_LAYOUT, ROW_HEIGHT_DP, GAP_H, GAP_V, HINT_SCALE, SUGGEST_SIZE, BOARD_MODE,
         BOARD_WIDTH_PCT, LANDSCAPE_SPLIT, LANDSCAPE_SHRINK, SPACE_LABEL, LONG_PRESS_MS,
         CURSOR_ARROWS, AUTO_EN_FIELDS, AUTO_SUBMIT_SEARCH, BIGRAM_ON, ROW_PHRASES,
-        ROW_EMOJI_QUICK, ROW_DECOR, EXTRA_ROWS_ALL, EXTRA_ROW_ACTIVE, CLIP_HISTORY_ON
+        ROW_EMOJI_QUICK, ROW_DECOR, EXTRA_ROWS_ALL, EXTRA_ROW_ACTIVE, CLIP_HISTORY_ON,
+        CLIP_LOCK, FONT_STYLE, THEME_BRIGHTNESS, SLIDE_REPLACE, TOP_EMOJI, TOP_MIC,
+        NUMPAD_ARABIC
     };
 
     public String exportBackup() {
