@@ -370,7 +370,7 @@ public final class MainActivity extends Activity {
         navRow(cats, "الكتابة", "لغة البدء، صف الأرقام، المعاينة، التسميات", "typing");
         navRow(cats, "الاقتراحات والتصحيح", "إكمال، تصحيح، تعلّم الكلمات، مسافات تلقائية", "suggestions");
         navRow(cats, "الصوت والاهتزاز", "صوت الضغط بأنماط مختلفة وقوة الاهتزاز", "sound");
-        navRow(cats, "الإيماءات", "سحب بأربعة اتجاهات وتحريك المؤشر بالمسافة", "gestures");
+        navRow(cats, "الإيماءات", "سحب بأربعة اتجاهات وتبديل اللغة بسحب المسافة", "gestures");
         navRow(cats, "الاختصارات (AutoText)", "اختصار يتحول لنص كامل أثناء الكتابة", "autotext");
         navRow(cats, "القاموس المخصص", "كلماتك الخاصة للاقتراحات", "dict");
         navRow(cats, "السمايلات", "شبكة سمايلات قابلة للتحرير", "smileys");
@@ -633,38 +633,21 @@ public final class MainActivity extends Activity {
         spaceRow.setOrientation(LinearLayout.HORIZONTAL);
         spaceRow.setGravity(Gravity.CENTER_VERTICAL);
         spaceRow.setPadding(0, dp(10), 0, dp(10));
-        label(spaceRow, "توقيع زر المسافة", 16, TEXT, false).setPadding(0, 0, 0, 0);
+        label(spaceRow, "اسم اللغة على المسافة", 16, TEXT, false).setPadding(0, 0, 0, 0);
         TextView spaceValue = new TextView(this);
-        spaceValue.setText(prefs.spaceLabel().length() == 0
-                ? "(فارغ)" : prefs.spaceLabel());
+        spaceValue.setText("العربية / English");
         spaceValue.setTextColor(ACCENT);
         spaceValue.setTextSize(15);
         spaceValue.setGravity(Gravity.END);
         spaceRow.addView(spaceValue, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        spaceRow.setOnClickListener(v -> {
-            EditText field = new EditText(this);
-            field.setText(prefs.spaceLabel());
-            field.setHint("اسمك أو توقيعك، أو اتركه فارغًا");
-            field.setPadding(dp(16), dp(12), dp(16), dp(12));
-            new AlertDialog.Builder(this)
-                    .setTitle("توقيع زر المسافة")
-                    .setView(field)
-                    .setPositiveButton("حفظ", (d, w) -> {
-                        prefs.putString(Prefs.SPACE_LABEL,
-                                field.getText().toString().trim());
-                        show("typing", false);
-                    })
-                    .setNegativeButton("إلغاء", null)
-                    .show();
-        });
         c.addView(spaceRow);
         label(c, "تلميحات: الحرف يُكتب لحظة لمسه، والانزلاق لمفتاح مجاور يبدّله. "
                 + "ضغط مطول على الحرف للبدائل والأرقام، وعلى Shift للحروف الكبيرة الدائمة، "
                 + "وعلى النقطة للنطاقات، وعلى الحذف لحذف متسارع يتحول لحذف كلمات، "
-                + "وعلى المسافة للإدخال الصوتي (وسحبها يحرّك المؤشر). التشكيل والزخرفة "
-                + "والحافظة والإعدادات في شريط الأدوات فوق الحروف، وضغط مطول على زر "
-                + "الزخرفة يفتح العبارات المزخرفة.", 13, MUTED, false);
+                + "وعلى المسافة للإدخال الصوتي، وسحبها يمينًا أو يسارًا يبدّل اللغة "
+                + "بين العربية وEnglish. التشكيل والزخرفة والحافظة والإعدادات في "
+                + "لوحة الأدوات (زر القائمة فوق)، والكيبورد ثابت مكانه لا يتحرك.", 13, MUTED, false);
     }
 
     private void buildSuggestions() {
@@ -712,9 +695,9 @@ public final class MainActivity extends Activity {
         choiceRow(c, "سحب للأعلى", Prefs.GESTURE_UP, Prefs.GESTURE_NAMES, 4);
         choiceRow(c, "سحب للأسفل", Prefs.GESTURE_DOWN, Prefs.GESTURE_NAMES, 3);
         sliderRow(c, "حساسية السحب", Prefs.GESTURE_SENSITIVITY, 50, 200, 100, "%");
-        switchRow(c, "تحريك المؤشر بالسحب على المسافة",
-                "اسحب يمينًا ويسارًا على زر المسافة لنقل المؤشر",
-                Prefs.SPACE_CURSOR, true);
+        label(c, "سحب المسافة يمينًا أو يسارًا يبدّل اللغة بين العربية وEnglish "
+                + "(مرة واحدة لكل سحبة، وبلا كتابة مسافة). تحريك المؤشر من "
+                + "لوحة الأدوات، والكيبورد ثابت لا يقفز ولا يتجمع.", 13, MUTED, false);
     }
 
     // ---------- editors ----------

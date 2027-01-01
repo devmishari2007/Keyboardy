@@ -36,8 +36,7 @@ public final class KeyboardView extends View {
         void onCancelCommitted(String text);
         void onSlideReplace(String oldText, Layouts.Key newKey);
         void onGesture(int direction);       // 0 left,1 right,2 up,3 down
-        void onSpaceCursor(int steps);
-        void onSpaceDragState(boolean dragging);
+        void onSpaceSwipeLanguage();         // swipe on space: switch language
         void onPressFeedback();
     }
 
@@ -62,10 +61,10 @@ public final class KeyboardView extends View {
     private boolean longPressFired;
     private boolean gestureFired;
     private boolean spaceDragging;
+    private boolean spaceSwipeFired;
     private boolean consumedByRebuild;
     private String committedText;      // text committed on down, if any
     private float downX, downY, lastX, lastY;
-    private float spaceAccum;
     private int repeatCount;
 
     private final Runnable longPressRunnable = new Runnable() {
@@ -435,15 +434,23 @@ public final class KeyboardView extends View {
                 icons.draw(canvas, R.drawable.ic_ms_chevron_right, cx, cy, dp(24), ink);
                 return true;
             case Layouts.A_SPACE: {
-                // microphone in the middle of the space bar; the user's
-                // signature (if any) sits small under it. Tap = space,
-                // drag = cursor, long-press = voice input.
-                icons.draw(canvas, R.drawable.ic_ms_mic, cx, cy - dp(4), dp(22), ink);
-                if (k.label != null && k.label.length() > 0) {
-                    textPaint.setColor(ink);
-                    textPaint.setTextSize(dp(9.5f) * prefs.fontScalePct() / 100f);
-                    canvas.drawText(k.label, cx, k.y + k.h - dp(5), textPaint);
+                // The space bar shows the current language name (العربية /
+                // English) with a small microphone beside it. Tap = space,
+                // swipe left/right = switch language, long-press = voice.
+                String label = k.label == null ? "" : k.label;
+                if (label.length() == 0) {
+                    icons.draw(canvas, R.drawable.ic_ms_mic, cx, cy, dp(22), ink);
+                    return true;
                 }
+                textPaint.setColor(ink);
+                textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+                textPaint.setTextSize(dp(15) * prefs.fontScalePct() / 100f);
+                float tw = textPaint.measureText(label);
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float ty = cy - (fm.ascent + fm.descent) / 2f;
+                icons.draw(canvas, R.drawable.ic_ms_mic,
+                        cx - tw / 2f - dp(17), cy, dp(20), ink);
+                canvas.drawText(label, cx + dp(8), ty, textPaint);
                 return true;
             }
             default:
@@ -565,8 +572,8 @@ public final class KeyboardView extends View {
                 gestureFired = false;
                 longPressFired = false;
                 spaceDragging = false;
+                spaceSwipeFired = false;
                 consumedByRebuild = false;
-                spaceAccum = 0;
                 repeatCount = 0;
                 popupKey = null;
                 committedText = null;
@@ -621,16 +628,17 @@ public final class KeyboardView extends View {
                     return true;
                 }
                 if (pressedKey != null && pressedKey.action == Layouts.A_SPACE
-                        && prefs.spaceCursor() && Math.abs(dx) > dp(14)) {
-                    if (!spaceDragging && listener != null) listener.onSpaceDragState(true);
+                        && Math.abs(dx) > dp(24)
+                        && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    // swipe on the space bar switches language (Samsung
+                    // style) — never moves the cursor or the keyboard.
+                    // One switch per swipe, past a clear 48dp threshold,
+                    // and the release writes no space.
                     spaceDragging = true;
                     handler.removeCallbacks(longPressRunnable);
-                    float step = dp(14);
-                    spaceAccum += x - lastX;
-                    int steps = (int) (spaceAccum / step);
-                    if (steps != 0) {
-                        spaceAccum -= steps * step;
-                        if (listener != null) listener.onSpaceCursor(steps);
+                    if (!spaceSwipeFired && Math.abs(dx) > dp(48)) {
+                        spaceSwipeFired = true;
+                        if (listener != null) listener.onSpaceSwipeLanguage();
                     }
                     lastX = x; lastY = y;
                     return true;
@@ -682,7 +690,6 @@ public final class KeyboardView extends View {
                 handler.removeCallbacks(longPressRunnable);
                 handler.removeCallbacks(repeatRunnable);
                 boolean cancelled = action == MotionEvent.ACTION_CANCEL;
-                if (spaceDragging && listener != null) listener.onSpaceDragState(false);
                 if (!cancelled && popupKey != null && popupIndex >= 0
                         && popupIndex < popupKey.alternates.length) {
                     String chosen = popupKey.alternates[popupIndex];

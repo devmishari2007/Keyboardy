@@ -140,6 +140,8 @@ public final class Prefs {
                 .putInt(SUGGEST_SIZE, 2)
                 .putInt(EXTRA_ROW_ACTIVE, -1)
                 .putBoolean(EXTRA_ROWS_ALL, false)
+                .putInt(BOARD_MODE, 0)
+                .putBoolean(SPACE_CURSOR, false)
                 .putBoolean(V4_MIGRATED, true)
                 .apply();
     }
@@ -193,7 +195,7 @@ public final class Prefs {
     public int soundStyle() { return clamp(getInt(SOUND_STYLE, 1), 0, 5); }
     public int soundVolume() { return clamp(getInt(SOUND_VOLUME, 60), 0, 100); }
     public int gestureSensitivity() { return clamp(getInt(GESTURE_SENSITIVITY, 100), 50, 200); }
-    public boolean spaceCursor() { return getBool(SPACE_CURSOR, true); }
+    public boolean spaceCursor() { return getBool(SPACE_CURSOR, false); }
     public String bgImage() { return getString(BG_IMAGE, ""); }
     public int bgOpacity() { return clamp(getInt(BG_OPACITY, 100), 0, 100); }
     public int bgDim() { return clamp(getInt(BG_DIM, 25), 0, 100); }

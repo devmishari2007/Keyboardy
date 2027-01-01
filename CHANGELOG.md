@@ -7,6 +7,8 @@
 - Letter rows ~56dp, bottom row ~54dp, large bold letters; ~268dp total. A temporary tools panel replaces the keys (editing/clipboard/phrases/decoration/diacritics/faces/settings) with a back-to-letters button.
 - صف سفلي بسيط بمسافة واسعة جدًا وكرة لغة، بلا سهمي مؤشر؛ مفاتيح بتدرج لامع وظل وحد ذهبي أوضح، وفقاعة معاينة حرف أكبر.
 - Simple bottom row with a very wide space bar and globe key, no cursor arrows; glossy gradient keys with shadow and clearer gold borders, larger key-preview bubble.
+- سحب المسافة يمينًا/يسارًا يبدّل اللغة عربي ⇄ English مرة واحدة لكل سحبة (اسم اللغة مكتوب على المسافة)، بلا تحريك مؤشر وبلا زر توسيع/تجميع ظاهر؛ الكيبورد ثابت مكانه.
+- Swiping the space bar switches Arabic ⇄ English once per swipe (language name shown on the space bar); no cursor-drag, no visible expand/one-hand button, the keyboard never moves.
 
 ## v3.1
 - أيقونات واجهة حقيقية مستوردة من مكتبة Material Symbols الرسمية من Google (الأسلوب المستدير، Apache-2.0) بدل الأشكال المرسومة بالكود: شريطا التحرير والأدوات والمفاتيح الخاصة وزر التوسيع وأزرار اللوحات.

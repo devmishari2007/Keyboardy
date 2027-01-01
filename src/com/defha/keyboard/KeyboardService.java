@@ -68,7 +68,6 @@ public final class KeyboardService extends InputMethodService
     private KeyboardView keyboardView;
     private LinearLayout emojiPanel;
     private FrameLayout boardWrap;
-    private ImageButton expandButton;
     private MsIcons icons;
     private Bitmap bgBitmap;
     private String bgLoadedName = null;
@@ -96,7 +95,6 @@ public final class KeyboardService extends InputMethodService
     private boolean refreshingStrip = false;
     private boolean stripScheduled = false;
     private boolean windowShown = false;
-    private boolean spaceDragActive = false;
     private boolean pendingShiftOff = false;
     private String prevWord = "";
     private List<String> currentSuggestions = new java.util.ArrayList<>();
@@ -230,16 +228,6 @@ public final class KeyboardService extends InputMethodService
         boardWrap.addView(keyboardView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT));
-        expandButton = new ImageButton(this);
-        expandButton.setContentDescription("العرض الكامل");
-        expandButton.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        expandButton.setBackgroundColor(Color.TRANSPARENT);
-        expandButton.setVisibility(View.GONE);
-        expandButton.setOnClickListener(v -> {
-            prefs.putInt(Prefs.BOARD_MODE, 0);
-            refreshKeyboard();
-        });
-        boardWrap.addView(expandButton, new FrameLayout.LayoutParams(dp(44), dp(44)));
         root.addView(boardWrap, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -425,7 +413,7 @@ public final class KeyboardService extends InputMethodService
         micButton.setImageDrawable(icons.sized(R.drawable.ic_ms_mic,
                 theme.suggestText, dp(23)));
 
-        String spaceLabel = prefs.spaceLabel();
+        String spaceLabel = arabic ? "العربية" : "English";
         Layouts.Layout layout;
         switch (mode) {
             case MODE_SYMBOLS:
@@ -465,20 +453,6 @@ public final class KeyboardService extends InputMethodService
                 || mode == MODE_TOOLS;
         boardWrap.setVisibility(panel ? View.GONE : View.VISIBLE);
         emojiPanel.setVisibility(panel ? View.VISIBLE : View.GONE);
-        // one-hand expand button on the empty side
-        boolean oneHand = prefs.boardMode() != 0
-                && getResources().getConfiguration().orientation
-                        != android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        expandButton.setVisibility(oneHand && !panel ? View.VISIBLE : View.GONE);
-        if (oneHand) {
-            expandButton.setImageDrawable(icons.sized(
-                    R.drawable.ic_ms_open_in_full, theme.suggestText, dp(22)));
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)
-                    expandButton.getLayoutParams();
-            lp.gravity = prefs.boardMode() == 1
-                    ? (Gravity.TOP | Gravity.LEFT) : (Gravity.TOP | Gravity.RIGHT);
-            expandButton.setLayoutParams(lp);
-        }
         // the single top bar: 46dp (38 small / 52 large in settings;
         // "hidden" keeps the bar for menu/emoji/mic, suggestions off)
         int stripDp = prefs.suggestStripDp();
@@ -1074,7 +1048,8 @@ public final class KeyboardService extends InputMethodService
         Button back = stripButton(arabic ? "أبجد" : "ABC", theme.suggestText, true);
         back.setOnClickListener(v -> { mode = MODE_LETTERS; refreshKeyboard(); });
         bottom.addView(back, new LinearLayout.LayoutParams(0, dp(54), 1.4f));
-        Button space = stripButton(prefs.spaceLabel(), theme.suggestText, false);
+        Button space = stripButton(arabic ? "العربية" : "English",
+                theme.suggestText, false);
         space.setOnClickListener(v -> onKey(spaceKey()));
         bottom.addView(space, new LinearLayout.LayoutParams(0, dp(54), 3f));
         ImageButton del = iconButton(R.drawable.ic_ms_backspace,
@@ -1176,7 +1151,8 @@ public final class KeyboardService extends InputMethodService
         Button back = stripButton(arabic ? "أبجد" : "ABC", theme.suggestText, true);
         back.setOnClickListener(v -> { mode = MODE_LETTERS; refreshKeyboard(); });
         bottom.addView(back, new LinearLayout.LayoutParams(0, dp(54), 1.4f));
-        Button space = stripButton(prefs.spaceLabel(), theme.suggestText, false);
+        Button space = stripButton(arabic ? "العربية" : "English",
+                theme.suggestText, false);
         space.setOnClickListener(v -> onKey(spaceKey()));
         bottom.addView(space, new LinearLayout.LayoutParams(0, dp(54), 3f));
         ImageButton del = iconButton(R.drawable.ic_ms_backspace,
@@ -1350,9 +1326,11 @@ public final class KeyboardService extends InputMethodService
         scheduleStrip();
     }
 
-    @Override public void onSpaceDragState(boolean dragging) {
-        spaceDragActive = dragging;
-        if (prefs.cursorArrows() == 1) refreshStrip();
+    /** Swipe left/right on the space bar: switch Arabic <-> English,
+     *  once per swipe, writing no space (KeyboardView guarantees both). */
+    @Override public void onSpaceSwipeLanguage() {
+        feedback();
+        setLanguage(!arabic, true);
     }
 
     private void feedback() {
@@ -1675,11 +1653,6 @@ public final class KeyboardService extends InputMethodService
         int count = before.length() - i;
         if (count > 0) ic.deleteSurroundingText(count, 0);
         afterEdit();
-    }
-
-    @Override public void onSpaceCursor(int steps) {
-        int code = steps > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
-        for (int i = 0; i < Math.abs(steps); i++) sendDpad(code);
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
