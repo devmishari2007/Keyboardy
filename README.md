@@ -13,6 +13,13 @@ vibration.
 
 ## المزايا / Features
 
+- **ثيم أسود ذهبي فاخر وتخطيط عربي 11/11/10** افتراضيًا في v3.0، مع
+  شريط تحرير (نسخ/قص/لصق/تحديد/مؤشر) وشريط أدوات (وجوه، إيموجي، تشكيل،
+  زخرفة، En/ع) وصفحتي رموز. الثيمات والتخطيطات القديمة باقية في الإعدادات.
+- **Royal black/gold theme and 11/11/10 Arabic layout** by default in
+  v3.0, with an edit toolbar, a tools toolbar and two symbol pages. Old
+  themes and layouts remain in settings.
+
 - **ترتيب حروف الجوال 10/10/9** افتراضيًا، مع خيار قياسي 101، والحروف
   الناقصة والأرقام بالضغط المطول.
 - **Mobile 10/10/9 letter layout** by default, optional standard 101 layout,

@@ -35,7 +35,8 @@ public final class Prefs {
     public static final String KEY_GAP = "key_gap";             // dp 0..10
     public static final String SHOW_HINTS = "show_hints";
     // v2.0 layout & sizing
-    public static final String AR_LAYOUT = "ar_layout";         // 0 phone 10/10/9, 1 Arabic-101
+    public static final String AR_LAYOUT = "ar_layout";         // 0 phone 10/10/9, 1 Arabic-101, 2 v3.0 11/11/10
+    public static final String V3_MIGRATED = "v3_migrated";     // one-time v3.0 defaults
     public static final String ROW_HEIGHT_DP = "row_height_dp"; // 44..68
     public static final String GAP_H = "gap_h";                 // dp 0..10
     public static final String GAP_V = "gap_v";                 // dp 0..12
@@ -100,7 +101,8 @@ public final class Prefs {
 
     public static final String[] GESTURE_NAMES = Logic.GESTURE_NAMES;
     public static final String[] AR_LAYOUT_NAMES = {
-        "جوال 10/10/9 (مثل Gboard وسامسونج)", "قياسي 101 (كمبيوتر)"
+        "جوال 10/10/9 (مثل Gboard وسامسونج)", "قياسي 101 (كمبيوتر)",
+        "فاخر 11/11/10 (الجديد v3.0)"
     };
     public static final String[] SUGGEST_SIZE_NAMES = {
         "مخفي", "صغير", "متوسط", "كبير"
@@ -119,6 +121,22 @@ public final class Prefs {
 
     public Prefs(Context ctx) {
         sp = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        migrateV3();
+    }
+
+    /** One-time v3.0 defaults on update: royal black/gold theme and the
+     *  11/11/10 Arabic layout become the default, and the optional quick
+     *  row starts hidden so the new toolbars are not crowded. All old
+     *  themes/layouts/rows stay available in settings; user data and
+     *  every other setting are untouched. */
+    private void migrateV3() {
+        if (sp.getBoolean(V3_MIGRATED, false)) return;
+        sp.edit()
+                .putString(THEME, "royal")
+                .putInt(AR_LAYOUT, 2)
+                .putInt(EXTRA_ROW_ACTIVE, -1)
+                .putBoolean(V3_MIGRATED, true)
+                .apply();
     }
 
     public SharedPreferences raw() { return sp; }
@@ -132,7 +150,7 @@ public final class Prefs {
     public void remove(String key) { sp.edit().remove(key).apply(); }
 
     // typed shortcuts with defaults
-    public String theme() { return getString(THEME, "light"); }
+    public String theme() { return getString(THEME, "royal"); }
     public int keyHeightPct() { return clamp(getInt(KEY_HEIGHT, 100), 70, 140); }
     public int fontScalePct() { return clamp(getInt(FONT_SCALE, 100), 70, 140); }
     public int cornerDp() { return clamp(getInt(CORNER, 8), 0, 24); }
@@ -161,7 +179,7 @@ public final class Prefs {
     public int bgDim() { return clamp(getInt(BG_DIM, 25), 0, 100); }
 
     // ---- v2.0 typed getters (with migration from v1.0 keys) ----
-    public int arLayout() { return clamp(getInt(AR_LAYOUT, 0), 0, 1); }
+    public int arLayout() { return clamp(getInt(AR_LAYOUT, 2), 0, 2); }
     public int rowHeightDp() {
         if (sp.contains(ROW_HEIGHT_DP)) return clamp(getInt(ROW_HEIGHT_DP, 54), 44, 68);
         // migrate v1.0 percent-of-54dp
@@ -221,6 +239,9 @@ public final class Prefs {
     private static int c(String hex) { return Color.parseColor(hex); }
 
     public static final Theme[] THEMES = {
+        new Theme("royal", "أسود ذهبي فاخر", c("#080706"), c("#14120E"), c("#1C1913"),
+                c("#F3D27A"), c("#C9A44C"), c("#D9A441"), c("#0B0A08"),
+                c("#F3D27A"), c("#43351B")),
         new Theme("light", "فاتح", c("#ECEFF3"), c("#FFFFFF"), c("#D5DAE1"), c("#1C1E21"),
                 c("#8A919C"), c("#1F7AE0"), c("#ECEFF3"), c("#1C1E21"), c("#C9D6E8")),
         new Theme("night", "ليلي", c("#14161A"), c("#2A2E35"), c("#1E2126"), c("#F2F3F5"),

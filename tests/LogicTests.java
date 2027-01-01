@@ -254,6 +254,97 @@ public final class LogicTests {
                 && Dict.DEFAULT_QUICK_PHRASES.length >= 8
                 && Dict.DEFAULT_DECOR.length >= 8);
 
+        // ---- v3.0: royal Arabic 11/11/10 ----
+        Layouts.Layout royal = Layouts.arabicRoyal(false, false, false, "↵", "كيبوردي");
+        check("royal not rtl-mirrored", !royal.rtl);
+        eq("royal rows", 4, royal.rows.size());
+        eq("royal row1 count", 11, royal.rows.get(0).keys.size());
+        eq("royal row2 count", 11, royal.rows.get(1).keys.size());
+        eq("royal row3 count", 11, royal.rows.get(2).keys.size());
+        eq("royal row1 order", "ضصثقفغعهخحج", rowLabels(royal, 0));
+        eq("royal row2 order", "شسيبلاتنمكط", rowLabels(royal, 1));
+        StringBuilder royalRow3 = new StringBuilder();
+        for (int i = 0; i < 10; i++) royalRow3.append(royal.rows.get(2).keys.get(i).label);
+        eq("royal row3 letters", "ذءؤرىةوزظد", royalRow3.toString());
+        Layouts.Key royalDel = royal.rows.get(2).keys.get(10);
+        check("royal delete gold repeat", royalDel.action == Layouts.A_DELETE
+                && royalDel.gold && royalDel.repeat);
+        check("royal digit hints", "١".equals(royal.rows.get(0).keys.get(0).hint)
+                && "٩".equals(royal.rows.get(0).keys.get(8).hint)
+                && "٠".equals(royal.rows.get(0).keys.get(9).hint)
+                && "@".equals(royal.rows.get(0).keys.get(10).hint));
+        check("royal alternates", hasAlt(royal, "ا", "أ") && hasAlt(royal, "ا", "إ")
+                && hasAlt(royal, "ا", "آ") && hasAlt(royal, "ة", "ه")
+                && hasAlt(royal, "ى", "ي") && hasAlt(royal, "ؤ", "و")
+                && hasAlt(royal, "ك", "گ") && hasAlt(royal, "ف", "ڤ")
+                && hasAlt(royal, "ب", "پ") && hasAlt(royal, "ج", "چ")
+                && hasAlt(royal, "ي", "ئ"));
+        // v3 bottom row: @؟! 123 ، ‹ space › . enter(gold)
+        eq("royal bottom count", 8, royal.rows.get(3).keys.size());
+        check("royal bottom sym gold", royal.rows.get(3).keys.get(0).gold
+                && royal.rows.get(3).keys.get(0).action == Layouts.A_SYMBOLS);
+        check("royal bottom 123 gold", royal.rows.get(3).keys.get(1).gold
+                && royal.rows.get(3).keys.get(1).action == Layouts.A_SYMBOLS2);
+        check("royal bottom arrows", royal.rows.get(3).keys.get(3).action == Layouts.A_LEFT
+                && royal.rows.get(3).keys.get(5).action == Layouts.A_RIGHT);
+        Layouts.Key royalSpace = royal.rows.get(3).keys.get(4);
+        check("royal space wide labelled", royalSpace.action == Layouts.A_SPACE
+                && royalSpace.weight >= 3f && "كيبوردي".equals(royalSpace.label));
+        Layouts.Key royalEnter = royal.rows.get(3).keys.get(7);
+        check("royal enter gold", royalEnter.action == Layouts.A_ENTER && royalEnter.gold);
+        // diacritics layer keeps v3 bottom row
+        Layouts.Layout royalDia = Layouts.arabicRoyal(false, true, false, "↵", "");
+        eq("royal diacritics rows", 4, royalDia.rows.size());
+        check("royal diacritics back gold", royalDia.rows.get(2).keys.get(0).gold);
+
+        // ---- v3.0: english gold shift/delete + bottom row ----
+        Layouts.Layout en3 = Layouts.english(false, false, false, false, "↵", "كيبوردي");
+        check("en shift gold", en3.rows.get(2).keys.get(0).gold
+                && en3.rows.get(2).keys.get(0).action == Layouts.A_SHIFT);
+        check("en delete gold", en3.rows.get(2).keys.get(8).gold);
+        eq("en bottom count", 8, en3.rows.get(3).keys.size());
+        check("en digit hints", "1".equals(en3.rows.get(0).keys.get(0).hint)
+                && "0".equals(en3.rows.get(0).keys.get(9).hint));
+
+        // ---- v3.0: symbol pages ----
+        Layouts.Layout sym1 = Layouts.symbols(false, true, "↵", "");
+        eq("sym1 rows", 5, sym1.rows.size());
+        eq("sym1 arabic digits", "١٢٣٤٥٦٧٨٩٠", rowLabels(sym1, 0));
+        check("sym1 decor marks", rowLabels(sym1, 1).contains("الله")
+                && rowLabels(sym1, 1).contains("♛")
+                && rowLabels(sym1, 1).contains("♥"));
+        eq("sym1 punct row", "@#$_&-+()/".replace(" ", ""), rowLabels(sym1, 2));
+        check("sym1 toggle to page2", sym1.rows.get(3).keys.get(0).action
+                == Layouts.A_SYMBOLS2 && sym1.rows.get(3).keys.get(0).gold);
+        check("sym1 delete gold", sym1.rows.get(3).keys.get(8).gold);
+        check("sym1 bottom letters gold", "ابج".equals(sym1.rows.get(4).keys.get(0).label)
+                && sym1.rows.get(4).keys.get(0).action == Layouts.A_LETTERS);
+        Layouts.Layout sym2 = Layouts.symbols(true, true, "↵", "");
+        eq("sym2 western digits", "1234567890", rowLabels(sym2, 0));
+        check("sym2 currencies maths", rowLabels(sym2, 1).contains("£")
+                && rowLabels(sym2, 1).contains("€")
+                && rowLabels(sym2, 1).contains("√")
+                && rowLabels(sym2, 1).contains("π")
+                && rowLabels(sym2, 1).contains("÷")
+                && rowLabels(sym2, 1).contains("×"));
+        check("sym2 brackets", rowLabels(sym2, 2).contains("{")
+                && rowLabels(sym2, 2).contains("[")
+                && rowLabels(sym2, 2).contains("<"));
+        check("sym2 toggle back", sym2.rows.get(3).keys.get(0).action
+                == Layouts.A_SYMBOLS && sym2.rows.get(3).keys.get(0).label.contains("؟١٢٣"));
+        check("sym2 marks", rowLabels(sym2, 3).contains("∆")
+                && rowLabels(sym2, 3).contains("©")
+                && rowLabels(sym2, 3).contains("✓")
+                && rowLabels(sym2, 3).contains("§"));
+        // every symbol key commits non-empty text
+        boolean allText = true;
+        for (Layouts.Layout lay : new Layouts.Layout[]{sym1, sym2, royal})
+            for (Layouts.Row row : lay.rows)
+                for (Layouts.Key k : row.keys)
+                    if (k.action == Layouts.A_CHAR
+                            && (k.text == null || k.text.length() == 0)) allText = false;
+        check("all char keys commit text", allText);
+
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

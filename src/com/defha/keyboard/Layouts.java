@@ -35,7 +35,8 @@ public final class Layouts {
         public String[] alternates;  // long-press choices
         public String hint;          // small corner label
         public boolean func;         // function-key styling
-        public boolean accent;       // accent styling (enter)
+        public boolean accent;       // accent styling (enter / active shift)
+        public boolean gold;         // v3.0 gold function-key styling
         public boolean repeat;       // repeat while held
         public boolean smallText;    // shrink label to fit (quick rows)
         // computed bounds (px) by KeyboardView
@@ -46,6 +47,7 @@ public final class Layouts {
         Key hint(String h) { hint = h; return this; }
         Key w(float weight) { this.weight = weight; return this; }
         Key act(int action) { this.action = action; this.func = true; return this; }
+        Key gold() { this.gold = true; this.func = true; return this; }
         Key txt(String t) { text = t; return this; }
     }
 
@@ -83,6 +85,98 @@ public final class Layouts {
         Key d = fn("⌫", A_DELETE, w);
         d.repeat = true;
         return d;
+    }
+
+    private static Key goldDelete(float w) {
+        Key d = deleteKey(w);
+        d.gold = true;
+        return d;
+    }
+
+    /** v3.0 bottom row: @؟! / 123 (or أبجد / 123 on symbol pages), comma,
+     *  cursor arrows flanking a wide space bar (microphone drawn on it,
+     *  long-press = voice input), dot, gold enter.
+     *  @param symbolsPage 0 = letter layout, 1/2 = symbol page shown. */
+    private static Key[] bottomRowV3(boolean arabic, String enterLabel,
+                                     String spaceLabel, int symbolsPage) {
+        Key first;
+        Key num;
+        if (symbolsPage == 0) {
+            first = fn("\u200E@\u200E؟\u200E!", A_SYMBOLS, 1.05f).gold();
+            first.alternates = new String[]{"@", "؟", "!"};
+            num = fn("123", A_SYMBOLS2, 1.05f).gold();
+        } else {
+            first = fn(arabic ? "ابج" : "ABC", A_LETTERS, 1.05f).gold();
+            num = fn("123", symbolsPage == 1 ? A_SYMBOLS2 : A_SYMBOLS, 1.05f).gold();
+        }
+        Key comma = k(arabic ? "،" : ",").w(0.85f);
+        comma.alternates = arabic
+                ? new String[]{"؛", "؟", "!", ":", "…"}
+                : new String[]{";", "?", "!", ":", "'"};
+        Key left = fn("‹", A_LEFT, 0.72f);
+        Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 3.3f);
+        space.func = false;
+        Key right = fn("›", A_RIGHT, 0.72f);
+        Key dot = k(".").w(0.85f);
+        dot.action = A_DOT;
+        Key enter = fn(enterLabel, A_ENTER, 1.55f).gold();
+        enter.accent = true;
+        return new Key[]{first, num, comma, left, space, right, dot, enter};
+    }
+
+    /** v3.0 Arabic layout (default): 11/11/10 in visual left-to-right
+     *  order, digit hints on the top row, gold delete, v3 bottom row.
+     *  Diacritics layer keeps its rows with the same bottom row. */
+    public static Layout arabicRoyal(boolean numberRow, boolean diacritics,
+                                     boolean emailField, String enterLabel,
+                                     String spaceLabel) {
+        Layout l = new Layout();
+        l.rtl = false;
+        if (numberRow) l.row(numberRow(true));
+        if (diacritics) {
+            l.row(k("َ"), k("ُ"), k("ِ"), k("ّ"), k("ْ"),
+                    k("ً"), k("ٌ"), k("ٍ"), k("ٰ"), k("ـ"));
+            l.row(k("أ"), k("إ"), k("آ"), k("ؤ"), k("ئ"),
+                    k("ة"), k("ى"), k("ء"), k("لآ"), k("لأ").alt("لإ"));
+            l.row(fn("أبجد", A_SHIFT, 1.5f).gold(), k("،"), k("؛"), k("؟"),
+                    k("!"), k(":"), k("«"), k("»"), k("("), goldDelete(1.5f));
+        } else {
+            l.row(k("ض").hint("١").alt("١", "1"),
+                    k("ص").hint("٢").alt("٢", "2"),
+                    k("ث").hint("٣").alt("٣", "3"),
+                    k("ق").hint("٤").alt("٤", "4", "ڨ"),
+                    k("ف").hint("٥").alt("٥", "5", "ڤ"),
+                    k("غ").hint("٦").alt("٦", "6"),
+                    k("ع").hint("٧").alt("٧", "7", "ء"),
+                    k("ه").hint("٨").alt("٨", "8", "ة"),
+                    k("خ").hint("٩").alt("٩", "9"),
+                    k("ح").hint("٠").alt("٠", "0"),
+                    k("ج").hint("@").alt("@", "چ"));
+            l.row(k("ش").alt("ٺ"),
+                    k("س"),
+                    k("ي").alt("ئ", "ى"),
+                    k("ب").alt("پ"),
+                    k("ل").hint("لا").alt("لا", "لآ", "لأ", "لإ"),
+                    k("ا").hint("إ").alt("أ", "إ", "آ", "ٱ", "ء"),
+                    k("ت").alt("ة"),
+                    k("ن").alt("ں"),
+                    k("م"),
+                    k("ك").hint("گ").alt("گ"),
+                    k("ط").alt("ظ"));
+            l.row(k("ذ").alt("د"),
+                    k("ء").alt("أ", "ؤ", "ئ"),
+                    k("ؤ").alt("و"),
+                    k("ر").alt("ز"),
+                    k("ى").hint("ئ").alt("ي", "ئ"),
+                    k("ة").alt("ه", "ۃ"),
+                    k("و").alt("ؤ"),
+                    k("ز").alt("ر"),
+                    k("ظ").alt("ط"),
+                    k("د").alt("ذ"),
+                    goldDelete(1.55f));
+        }
+        l.row(bottomRowV3(true, enterLabel, spaceLabel, 0));
+        return l;
     }
 
     private static Key[] numberRow(boolean arabicDigits) {
@@ -213,13 +307,13 @@ public final class Layouts {
                 letter("g", up, "&", "&"), letter("h", up, "-", "-"),
                 letter("j", up, "+", "+"), letter("k", up, "(", "("),
                 letter("l", up, ")", ")", "ł"));
-        Key shift = fn(caps ? "⇪" : "⇧", A_SHIFT, 1.5f);
+        Key shift = fn(caps ? "⇪" : "⇧", A_SHIFT, 1.5f).gold();
         if (up) shift.accent = true;
         l.row(shift, letter("z", up, "*", "*", "ž"), letter("x", up, "\"", "\""),
                 letter("c", up, "'", "'", "ç", "ć"), letter("v", up, ":", ":"),
                 letter("b", up, ";", ";"), letter("n", up, "!", "!", "ñ"),
-                letter("m", up, "?", "?"), deleteKey(1.5f));
-        l.row(bottomRow(false, emailField, enterLabel, spaceLabel));
+                letter("m", up, "?", "?"), goldDelete(1.5f));
+        l.row(bottomRowV3(false, enterLabel, spaceLabel, 0));
         return l;
     }
 
@@ -236,35 +330,40 @@ public final class Layouts {
         return key;
     }
 
+    /** Symbol pages (v3.0): page 1 = Arabic-Indic digits, decorative
+     *  marks and punctuation; page 2 = western digits, currencies,
+     *  maths and brackets. Every key commits its text. */
     public static Layout symbols(boolean page2, boolean arabic, String enterLabel,
                                  String spaceLabel) {
         Layout l = new Layout();
         l.rtl = false;
         if (!page2) {
-            l.row(numberRow(false));
-            l.row(k("@"), k("#"), k("$"), k("%"), k("&"), k("-").alt("–", "—"),
-                    k("+"), k("("), k(")"), k("/").alt("\\"));
-            l.row(fn("=\\<", A_SYMBOLS2, 1.5f), k("*"), k("\"").alt("“", "”", "«", "»"),
-                    k("'").alt("‘", "’"), k(":").alt("؛"), k(";"),
-                    k("!").alt("¡"), k("?").alt("؟"), deleteKey(1.5f));
+            l.row(k("١").alt("1"), k("٢").alt("2"), k("٣").alt("3"),
+                    k("٤").alt("4"), k("٥").alt("5"), k("٦").alt("6"),
+                    k("٧").alt("7"), k("٨").alt("8"), k("٩").alt("9"),
+                    k("٠").alt("0"));
+            l.row(k("۞"), k("ﷲ"), k("الله"), k("♛"), k("♥"), k("•"),
+                    k("%").alt("٪"), k("«"), k("»"), k("~"));
+            l.row(k("@"), k("#"), k("$").alt("﷼", "د.ك"), k("_"),
+                    k("&"), k("-").alt("–", "—"), k("+"),
+                    k("("), k(")"), k("/").alt("\\"));
+            l.row(fn(">\\=", A_SYMBOLS2, 1.5f).gold(),
+                    k("*"), k("\"").alt("“", "”"), k("'").alt("‘", "’"),
+                    k(":").alt("؛"), k("؛"), k("!").alt("¡"),
+                    k("؟").alt("?"), goldDelete(1.5f));
         } else {
-            l.row(k("~"), k("`"), k("|"), k("•"), k("√"), k("π"), k("÷"), k("×"),
-                    k("¶"), k("∆"));
-            l.row(k("£"), k("¥"), k("€").alt("¢", "₽", "₹"), k("^"), k("°"), k("="),
-                    k("{"), k("}"), k("\\"), k("©").alt("®", "™"));
-            l.row(fn("?123", A_SYMBOLS, 1.5f), k("✓"), k("["), k("]"), k("<"), k(">"),
-                    k("،"), k("؛"), k("؟"), deleteKey(1.5f));
+            l.row(numberRow(false));
+            l.row(k("£"), k("€").alt("¢"), k("ج.م").alt("ر.س", "د.إ", "¥", "₹"),
+                    k("`"), k("√"), k("π"), k("÷"), k("×"), k("="),
+                    k("|").alt("¦"));
+            l.row(fn("←", A_SYMBOLS, 1.0f).gold(),
+                    k("^"), k("°"), k("{"), k("}"), k("["), k("]"),
+                    k("<"), k(">"), k("\\"));
+            l.row(fn("\u200E؟١٢٣", A_SYMBOLS, 1.5f).gold(),
+                    k("∆"), k("©"), k("®"), k("™"), k("✓"),
+                    k("§"), k("¶"), goldDelete(1.5f));
         }
-        Key letters = fn(arabic ? "أبجد" : "ABC", A_LETTERS, 1.5f);
-        Key emoji = fn("☺", A_EMOJI, 0.9f);
-        Key lang = fn(arabic ? "EN" : "عربي", A_LANG, 1.1f);
-        Key space = fn(spaceLabel == null ? "" : spaceLabel, A_SPACE, 4.6f);
-        space.func = false;
-        Key dot = k(".").w(0.9f);
-        dot.action = A_DOT;
-        Key enter = fn(enterLabel, A_ENTER, 1.5f);
-        enter.accent = true;
-        l.row(letters, emoji, lang, k(arabic ? "،" : ",").w(0.9f), space, dot, enter);
+        l.row(bottomRowV3(arabic, enterLabel, spaceLabel, page2 ? 2 : 1));
         return l;
     }
 

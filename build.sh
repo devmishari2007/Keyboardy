@@ -20,8 +20,8 @@ fi
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
 OUT="${1:-./Keyboardy.apk}"
-VERSION_CODE="${VERSION_CODE:-3}"
-VERSION_NAME="${VERSION_NAME:-2.1}"
+VERSION_CODE="${VERSION_CODE:-4}"
+VERSION_NAME="${VERSION_NAME:-3.0}"
 
 mkdir -p build/classes build/gen build/dex "$(dirname "$OUT")"
 rm -rf build/classes build/dex

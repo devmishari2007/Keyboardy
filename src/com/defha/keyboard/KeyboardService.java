@@ -37,7 +37,7 @@ import java.util.Map;
  *  AutoText, themes, gestures, voice input and clipboard tools.
  *  Everything is local; no network, no contacts, no broad storage. */
 public final class KeyboardService extends InputMethodService
-        implements KeyboardView.Listener {
+        implements KeyboardView.Listener, ToolbarView.Listener {
 
     private static final int MODE_LETTERS = 0;
     private static final int MODE_SYMBOLS = 1;
@@ -49,6 +49,8 @@ public final class KeyboardService extends InputMethodService
     private Prefs prefs;
     private Sounds sounds;
     private LinearLayout root;
+    private ToolbarView editToolbar;
+    private ToolbarView toolsToolbar;
     private LinearLayout stripRow;
     private HorizontalScrollView stripScroll;
     private KeyboardView keyboardView;
@@ -73,6 +75,9 @@ public final class KeyboardService extends InputMethodService
     private int enterAction = EditorInfo.IME_ACTION_NONE;
     private String enterLabel = "↵";
     private boolean clipboardOpen = false;
+    private boolean selectMode = false;
+    private int selStart = -1;
+    private int selEnd = -1;
     private int emojiCategory = 0;
     private int phrasesCategory = 0;
     private boolean refreshingStrip = false;
@@ -129,6 +134,7 @@ public final class KeyboardService extends InputMethodService
                             clipHistory(), text, 20);
                     clipCache = updated;
                     prefs.saveClipHistory(updated);
+                    updateToolbarState();
                     if (clipboardOpen) scheduleStrip();
                 }
             };
@@ -156,7 +162,16 @@ public final class KeyboardService extends InputMethodService
     @Override public View onCreateInputView() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+
+        editToolbar = new ToolbarView(this, true);
+        editToolbar.setListener(this);
+        root.addView(editToolbar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+        toolsToolbar = new ToolbarView(this, false);
+        toolsToolbar.setListener(this);
+        root.addView(toolsToolbar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
 
         stripScroll = new HorizontalScrollView(this);
         stripScroll.setHorizontalScrollBarEnabled(false);
@@ -211,6 +226,9 @@ public final class KeyboardService extends InputMethodService
         super.onStartInputView(info, restarting);
         readEditorInfo(info);
         clipboardOpen = false;
+        selectMode = false;
+        selStart = -1;
+        selEnd = -1;
         shiftState = 0;
         diacritics = false;
         decorOriginal = null;
@@ -357,6 +375,8 @@ public final class KeyboardService extends InputMethodService
         Prefs.Theme theme = prefs.effectiveTheme();
         root.setBackgroundColor(theme.bg);
         stripScroll.setBackgroundColor(theme.suggestBg);
+        if (editToolbar != null) editToolbar.configure(theme);
+        if (toolsToolbar != null) toolsToolbar.configure(theme);
 
         String spaceLabel = prefs.spaceLabel();
         Layouts.Layout layout;
@@ -371,11 +391,16 @@ public final class KeyboardService extends InputMethodService
                 layout = Layouts.numeric(phoneField, enterLabel);
                 break;
             default:
-                layout = arabic
-                        ? Layouts.arabic(prefs.arLayout() == 1, prefs.numberRow(),
-                                diacritics, emailField, enterLabel, spaceLabel)
-                        : Layouts.english(prefs.numberRow(), shiftState == 1,
-                                shiftState == 2, emailField, enterLabel, spaceLabel);
+                if (arabic && prefs.arLayout() == 2) {
+                    layout = Layouts.arabicRoyal(prefs.numberRow(), diacritics,
+                            emailField, enterLabel, spaceLabel);
+                } else {
+                    layout = arabic
+                            ? Layouts.arabic(prefs.arLayout() == 1, prefs.numberRow(),
+                                    diacritics, emailField, enterLabel, spaceLabel)
+                            : Layouts.english(prefs.numberRow(), shiftState == 1,
+                                    shiftState == 2, emailField, enterLabel, spaceLabel);
+                }
                 break;
         }
         // optional quick rows above the letters (phrases / emoji / decor)
@@ -405,22 +430,23 @@ public final class KeyboardService extends InputMethodService
                     ? (Gravity.TOP | Gravity.LEFT) : (Gravity.TOP | Gravity.RIGHT);
             expandButton.setLayoutParams(lp);
         }
-        // suggestion strip size (small / medium / large / hidden)
+        // suggestion strip size (small / medium / large / hidden);
+        // the clipboard history strip shows even when suggestions hide
         int stripDp = prefs.suggestStripDp();
-        stripScroll.setVisibility(stripDp == 0 ? View.GONE : View.VISIBLE);
-        if (stripDp > 0) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams)
-                    stripScroll.getLayoutParams();
-            lp.height = dp(stripDp);
-            stripScroll.setLayoutParams(lp);
-        }
+        stripScroll.setVisibility(stripDp == 0 && !clipboardOpen
+                ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams stripLp = (LinearLayout.LayoutParams)
+                stripScroll.getLayoutParams();
+        stripLp.height = dp(stripDp == 0 ? 44 : stripDp);
+        stripScroll.setLayoutParams(stripLp);
         LinearLayout.LayoutParams panelLp = (LinearLayout.LayoutParams)
                 emojiPanel.getLayoutParams();
         panelLp.height = dp(getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 190 : 264);
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? 170 : 224);
         emojiPanel.setLayoutParams(panelLp);
         if (mode == MODE_EMOJI) buildEmojiPanel(theme);
         if (mode == MODE_PHRASES) buildPhrasesPanel(theme);
+        updateToolbarState();
         refreshStrip();
     }
 
@@ -469,6 +495,143 @@ public final class KeyboardService extends InputMethodService
         }
     }
 
+    // ---------- v3.0 toolbars ----------
+
+    @Override public void onToolbarFeedback() { feedback(); }
+
+    private boolean hasSelection() {
+        if (selStart >= 0 && selEnd >= 0 && selStart != selEnd) return true;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return false;
+        CharSequence selected = ic.getSelectedText(0);
+        return selected != null && selected.length() > 0;
+    }
+
+    private void updateToolbarState() {
+        if (editToolbar == null || toolsToolbar == null) return;
+        boolean selection = hasSelection();
+        String clip = clipboardText();
+        boolean hasClip = clip != null && clip.length() > 0;
+        editToolbar.setState(ToolbarView.ID_COPY, false, selection);
+        editToolbar.setState(ToolbarView.ID_CUT, false, selection);
+        editToolbar.setState(ToolbarView.ID_PASTE, false, hasClip);
+        editToolbar.setState(ToolbarView.ID_CLIP_HISTORY, clipboardOpen, true);
+        editToolbar.setState(ToolbarView.ID_SELECT_MODE, selectMode, true);
+        toolsToolbar.setState(ToolbarView.ID_FACES,
+                mode == MODE_EMOJI && emojiCategory == 0, true);
+        toolsToolbar.setState(ToolbarView.ID_EMOJI,
+                mode == MODE_EMOJI && emojiCategory != 0, true);
+        toolsToolbar.setState(ToolbarView.ID_DIACRITICS,
+                arabic && diacritics && mode == MODE_LETTERS, true);
+        toolsToolbar.setState(ToolbarView.ID_CLIPBOARD, clipboardOpen, true);
+        toolsToolbar.setState(ToolbarView.ID_LANG_EN, !arabic, true);
+        toolsToolbar.setState(ToolbarView.ID_LANG_AR, arabic, true);
+    }
+
+    /** Cursor move; in select mode the selection is extended instead
+     *  (shift + dpad, handled by the editor itself). */
+    private void cursorMove(boolean left) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        int code = left ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        int meta = selectMode ? KeyEvent.META_SHIFT_ON : 0;
+        long now = android.os.SystemClock.uptimeMillis();
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta));
+        ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta));
+        scheduleStrip();
+        updateToolbarState();
+    }
+
+    private void contextAction(int actionId) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) ic.performContextMenuAction(actionId);
+        scheduleStrip();
+        updateToolbarState();
+    }
+
+    @Override public void onToolbarItem(int id, boolean longPress) {
+        switch (id) {
+            case ToolbarView.ID_HIDE:
+                requestHideSelf(0);
+                break;
+            case ToolbarView.ID_SELECT_ALL:
+                contextAction(android.R.id.selectAll);
+                break;
+            case ToolbarView.ID_COPY:
+                contextAction(android.R.id.copy);
+                break;
+            case ToolbarView.ID_CUT:
+                contextAction(android.R.id.cut);
+                break;
+            case ToolbarView.ID_CURSOR_LEFT:
+                cursorMove(true);
+                break;
+            case ToolbarView.ID_CURSOR_RIGHT:
+                cursorMove(false);
+                break;
+            case ToolbarView.ID_PASTE:
+                pasteClipboard();
+                updateToolbarState();
+                break;
+            case ToolbarView.ID_CLIP_HISTORY:
+            case ToolbarView.ID_CLIPBOARD:
+                clipboardOpen = !clipboardOpen;
+                refreshKeyboard();
+                break;
+            case ToolbarView.ID_SELECT_MODE:
+                selectMode = !selectMode;
+                updateToolbarState();
+                Toast.makeText(this, selectMode
+                        ? "وضع التحديد: الأسهم توسّع التحديد"
+                        : "وضع التحديد متوقف", Toast.LENGTH_SHORT).show();
+                break;
+            case ToolbarView.ID_SETTINGS:
+                openSettings();
+                break;
+            case ToolbarView.ID_FACES:
+                // built-in faces/smileys panel (no online GIF: no internet)
+                emojiCategory = 0;
+                mode = mode == MODE_EMOJI ? MODE_LETTERS : MODE_EMOJI;
+                refreshKeyboard();
+                break;
+            case ToolbarView.ID_EMOJI:
+                if (emojiCategory == 0) emojiCategory = 1;
+                mode = mode == MODE_EMOJI ? MODE_LETTERS : MODE_EMOJI;
+                refreshKeyboard();
+                break;
+            case ToolbarView.ID_DIACRITICS:
+                if (!arabic) {
+                    arabic = true;
+                    prefs.putString(Prefs.LANGUAGE, "ar");
+                    diacritics = true;
+                } else {
+                    diacritics = !diacritics;
+                }
+                mode = MODE_LETTERS;
+                refreshKeyboard();
+                break;
+            case ToolbarView.ID_DECORATE:
+                if (longPress) {
+                    mode = mode == MODE_PHRASES ? MODE_LETTERS : MODE_PHRASES;
+                    refreshKeyboard();
+                } else {
+                    decorateLastWord();
+                }
+                break;
+            case ToolbarView.ID_GLOBE:
+                setLanguage(!arabic, true);
+                break;
+            case ToolbarView.ID_LANG_EN:
+                if (arabic) setLanguage(false, true);
+                break;
+            case ToolbarView.ID_LANG_AR:
+                if (!arabic) setLanguage(true, true);
+                break;
+            default:
+                break;
+        }
+    }
+
     // ---------- suggestion strip / toolbar ----------
 
     private Button stripButton(String label, int textColor, boolean bold) {
@@ -493,31 +656,22 @@ public final class KeyboardService extends InputMethodService
 
     private void refreshStrip() {
         if (stripRow == null || refreshingStrip) return;
-        if (prefs.suggestStripDp() == 0) return;
+        if (prefs.suggestStripDp() == 0 && !clipboardOpen) return;
         refreshingStrip = true;
         try {
             Prefs.Theme theme = prefs.effectiveTheme();
             stripRow.removeAllViews();
             currentSuggestions = new java.util.ArrayList<>();
 
-            Button mic = stripButton("🎤", theme.suggestText, false);
-            mic.setOnClickListener(v -> startVoice());
-            stripRow.addView(mic);
-
-            Button clip = stripButton(clipboardOpen ? "✕" : "📋", theme.suggestText, false);
-            clip.setOnClickListener(v -> { clipboardOpen = !clipboardOpen; refreshStrip(); });
-            stripRow.addView(clip);
-
-            Button phrases = stripButton("❝", theme.suggestText, false);
+            // v3.0: mic / clipboard / decorate / settings / cursor arrows
+            // live in the two toolbars above; the strip keeps phrases,
+            // the optional quick-row cycler, and the suggestions.
+            Button phrases = stripButton("❝ عبارات", theme.suggestText, false);
             phrases.setOnClickListener(v -> {
                 mode = mode == MODE_PHRASES ? MODE_LETTERS : MODE_PHRASES;
                 refreshKeyboard();
             });
             stripRow.addView(phrases);
-
-            Button decor = stripButton("✨", theme.suggestText, false);
-            decor.setOnClickListener(v -> decorateLastWord());
-            stripRow.addView(decor);
 
             if (prefs.rowPhrases() || prefs.rowEmojiQuick() || prefs.rowDecor()) {
                 Button extra = stripButton(extraRowIcon(), theme.suggestText, false);
@@ -525,28 +679,15 @@ public final class KeyboardService extends InputMethodService
                 stripRow.addView(extra);
             }
 
-            boolean showArrows = prefs.cursorArrows() == 0
-                    || (prefs.cursorArrows() == 1 && spaceDragActive);
-            if (showArrows && !clipboardOpen) {
-                Button left = stripButton("◀", theme.suggestText, true);
-                left.setOnClickListener(v -> sendDpad(KeyEvent.KEYCODE_DPAD_LEFT));
-                stripRow.addView(left);
-                Button right = stripButton("▶", theme.suggestText, true);
-                right.setOnClickListener(v -> sendDpad(KeyEvent.KEYCODE_DPAD_RIGHT));
-                stripRow.addView(right);
-            }
-
-            Button settings = stripButton("⚙", theme.suggestText, false);
-            settings.setOnClickListener(v -> openSettings());
-            stripRow.addView(settings);
-
             if (clipboardOpen) {
-                addClipAction("تحديد الكل", android.R.id.selectAll, theme);
-                addClipAction("نسخ", android.R.id.copy, theme);
-                addClipAction("قص", android.R.id.cut, theme);
-                Button paste = stripButton("لصق", theme.accent, true);
-                paste.setOnClickListener(v -> { pasteClipboard(); refreshStrip(); });
-                stripRow.addView(paste);
+                // select-all / copy / cut / paste live in the edit toolbar;
+                // this strip is the local clipboard history
+                Button close = stripButton("✕ إغلاق السجل", theme.accent, true);
+                close.setOnClickListener(v -> {
+                    clipboardOpen = false;
+                    refreshKeyboard();
+                });
+                stripRow.addView(close);
                 if (prefs.clipHistoryOn()) {
                     for (String item : clipHistory()) {
                         final String value = item;
@@ -558,6 +699,14 @@ public final class KeyboardService extends InputMethodService
                             commitRaw(value);
                         });
                         stripRow.addView(b);
+                    }
+                    if (clipHistory().isEmpty()) {
+                        TextView empty = new TextView(this);
+                        empty.setText("لا يوجد سجل بعد — انسخ شيئًا أثناء الكتابة");
+                        empty.setTextColor(theme.hint);
+                        empty.setTextSize(13);
+                        empty.setPadding(dp(8), 0, dp(8), 0);
+                        stripRow.addView(empty);
                     }
                     if (!clipHistory().isEmpty()) {
                         Button clear = stripButton("مسح السجل", theme.hint, false);
@@ -638,20 +787,6 @@ public final class KeyboardService extends InputMethodService
             out.add(e.getKey());
         }
         return out;
-    }
-
-    private void addClipAction(String label, int actionId, Prefs.Theme theme) {
-        Button b = stripButton(label, theme.suggestText, false);
-        b.setOnClickListener(v -> {
-            InputConnection ic = getCurrentInputConnection();
-            if (ic != null) ic.performContextMenuAction(actionId);
-            if (actionId == android.R.id.paste) {
-                // some apps ignore the context action; fall back to clipboard text
-                // only if nothing was inserted is unknowable, so rely on the action.
-            }
-            refreshStrip();
-        });
-        stripRow.addView(b);
     }
 
     private void applySuggestion(String suggestion, boolean replaceWord) {
@@ -897,7 +1032,7 @@ public final class KeyboardService extends InputMethodService
             original = Logic.currentWord(before);
             decorPos = -1;
             if (original.length() == 0) {
-                Toast.makeText(this, "اكتب كلمة أولًا ثم اضغط ✨",
+                Toast.makeText(this, "اكتب كلمة أولًا ثم اضغط زر الزخرفة a→أ",
                         Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -1079,10 +1214,10 @@ public final class KeyboardService extends InputMethodService
                 startVoice();
                 break;
             case Layouts.A_LEFT:
-                sendDpad(KeyEvent.KEYCODE_DPAD_LEFT);
+                cursorMove(true);
                 break;
             case Layouts.A_RIGHT:
-                sendDpad(KeyEvent.KEYCODE_DPAD_RIGHT);
+                cursorMove(false);
                 break;
             case Layouts.A_ENTER:
                 handleEnter();
@@ -1126,6 +1261,10 @@ public final class KeyboardService extends InputMethodService
         }
         if ("⚙ الإعدادات".equals(text)) {
             openSettings();
+            return;
+        }
+        if ("\u0001voice".equals(text)) {
+            startVoice();
             return;
         }
         InputConnection ic = getCurrentInputConnection();
@@ -1345,6 +1484,9 @@ public final class KeyboardService extends InputMethodService
                                             int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
+        selStart = newSelStart;
+        selEnd = newSelEnd;
+        updateToolbarState();
         if (root != null && mode != MODE_EMOJI && mode != MODE_PHRASES) scheduleStrip();
     }
 }
