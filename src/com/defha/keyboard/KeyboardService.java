@@ -75,6 +75,9 @@ public final class KeyboardService extends InputMethodService
             new java.util.HashMap<>();
     private KeyboardView keyboardView;
     private LinearLayout emojiPanel;
+    private LinearLayout editBarWrap;   // v4.2 edit bar above the letters
+    private final java.util.List<ImageButton> editBarButtons =
+            new java.util.ArrayList<>();
     private FrameLayout boardWrap;
     private MsIcons icons;
     private Bitmap bgBitmap;
@@ -214,7 +217,7 @@ public final class KeyboardService extends InputMethodService
             }
             refreshKeyboard();
         });
-        topBar.addView(menuButton, new LinearLayout.LayoutParams(dp(48),
+        topBar.addView(menuButton, new LinearLayout.LayoutParams(dp(46),
                 LinearLayout.LayoutParams.MATCH_PARENT));
         stripRow = new LinearLayout(this);
         stripRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -242,6 +245,15 @@ public final class KeyboardService extends InputMethodService
                 LinearLayout.LayoutParams.MATCH_PARENT));
         root.addView(topBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+
+        // v4.2: the edit toolbar lives here, above the suggestion bar
+        // and letters, shown/hidden by its settings tile (saved state).
+        editBarWrap = new LinearLayout(this);
+        editBarWrap.setOrientation(LinearLayout.VERTICAL);
+        editBarWrap.setVisibility(View.GONE);
+        root.addView(editBarWrap, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         boardWrap = new FrameLayout(this);
         keyboardView = new KeyboardView(this);
@@ -434,7 +446,7 @@ public final class KeyboardService extends InputMethodService
                 R.drawable.ic_ms_sentiment_satisfied,
                 mode == MODE_EMOJI ? theme.accent : theme.suggestText, dp(24)));
         micButton.setImageDrawable(icons.sized(R.drawable.ic_ms_mic,
-                theme.suggestText, dp(23)));
+                theme.suggestText, dp(24)));
 
         String spaceLabel = arabic ? "العربية" : "English";
         Layouts.Layout layout;
@@ -478,6 +490,19 @@ public final class KeyboardService extends InputMethodService
                 || mode == MODE_NUMPAD;
         boardWrap.setVisibility(panel ? View.GONE : View.VISIBLE);
         emojiPanel.setVisibility(panel ? View.VISIBLE : View.GONE);
+        // v4.2 edit bar above the letters/symbols when its settings
+        // tile is on; panels carry their own copy, so no doubling.
+        if (Logic.editBarVisible(prefs.editBarOn(), panel)) {
+            editBarWrap.removeAllViews();
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+            barLp.setMargins(dp(6), dp(4), dp(6), dp(4));
+            editBarWrap.addView(editBar(theme, true), barLp);
+            editBarWrap.setVisibility(View.VISIBLE);
+        } else {
+            editBarWrap.setVisibility(View.GONE);
+            editBarWrap.removeAllViews();
+        }
         // the single top bar: 46dp (38 small / 52 large in settings;
         // "hidden" keeps the bar for menu/emoji/mic, suggestions off)
         int stripDp = prefs.suggestStripDp();
@@ -558,10 +583,17 @@ public final class KeyboardService extends InputMethodService
 
     /** Enable/disable + active states of the tools tiles, in place. */
     private void updateToolStates() {
-        if (toolTiles.isEmpty()) return;
         boolean selection = hasSelection();
         String clip = clipboardText();
         boolean hasClip = clip != null && clip.length() > 0;
+        // v4.2: edit-bar disabled states (copy/cut need a selection,
+        // paste needs clipboard content) update live with selection.
+        for (int i = 0; i < editBarButtons.size(); i++) {
+            boolean enabled = Logic.editBarEnabled(i, selection, hasClip);
+            editBarButtons.get(i).setEnabled(enabled);
+            editBarButtons.get(i).setAlpha(enabled ? 1f : 0.35f);
+        }
+        if (toolTiles.isEmpty()) return;
         setTileState(T_COPY, false, selection);
         setTileState(T_CUT, false, selection);
         setTileState(T_PASTE, false, hasClip);
@@ -632,7 +664,7 @@ public final class KeyboardService extends InputMethodService
         android.widget.ImageView icon = new android.widget.ImageView(this);
         icon.setTag(iconRes);
         icon.setImageDrawable(icons.sized(iconRes, theme.suggestText, dp(24)));
-        tile.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
         TextView text = new TextView(this);
         text.setText(label);
         text.setTextSize(11);
@@ -666,12 +698,12 @@ public final class KeyboardService extends InputMethodService
         title.setTextColor(theme.suggestText);
         header.addView(title);
         emojiPanel.addView(header, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(4), dp(2), dp(4), dp(6));
+        body.setPadding(dp(3), dp(3), dp(3), dp(6));
 
         Object[][] tiles = {
             {T_SELECT_ALL, R.drawable.ic_ms_select_all, "تحديد الكل"},
@@ -700,7 +732,7 @@ public final class KeyboardService extends InputMethodService
                 View tile = toolTile(theme, (Integer) tiles[j][0],
                         (Integer) tiles[j][1], (String) tiles[j][2]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, dp(58), 1f);
+                        0, dp(54), 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 row.addView(tile, lp);
             }
@@ -866,7 +898,7 @@ public final class KeyboardService extends InputMethodService
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
-        b.setPadding(dp(12), dp(4), dp(12), dp(4));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
         return b;
     }
 
@@ -883,11 +915,11 @@ public final class KeyboardService extends InputMethodService
     /** Icon-only strip/panel button (imported Material Symbols artwork). */
     private ImageButton iconButton(int iconRes, int color, String desc) {
         ImageButton b = new ImageButton(this);
-        b.setImageDrawable(icons.sized(iconRes, color, dp(23)));
+        b.setImageDrawable(icons.sized(iconRes, color, dp(24)));
         b.setContentDescription(desc);
         b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         b.setBackgroundColor(Color.TRANSPARENT);
-        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        b.setPadding(dp(8), dp(6), dp(8), dp(6));
         return b;
     }
 
@@ -1047,7 +1079,7 @@ public final class KeyboardService extends InputMethodService
         }
         tabsScroll.addView(tabs);
         emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
@@ -1147,7 +1179,7 @@ public final class KeyboardService extends InputMethodService
         tabs.addView(convert);
         tabsScroll.addView(tabs);
         emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
@@ -1762,17 +1794,35 @@ public final class KeyboardService extends InputMethodService
         return bg;
     }
 
-    /** The reference edit toolbar, shown inside the settings/clipboard/
-     *  calculator/number panels (never on the letters screen):
-     *  close, select all, copy, cut, cursor, paste, clipboard, edit. */
-    private LinearLayout editBar(Prefs.Theme theme) {
+    /** v4.2 design system (one set of sizes everywhere): side padding
+     *  6dp, gaps 3dp, bar/header height 46dp, bar icons 24dp, tile
+     *  icons 32dp in 72dp tiles, tile corner 12dp, edit-bar pill
+     *  corner 23dp, row height 52dp. */
+
+    /** The reference edit toolbar (user screenshot): black pill with a
+     *  thin gold frame and rounded corners, evenly spaced gold icons —
+     *  close, select all, copy, cut, cursor left/right, paste,
+     *  clipboard, select mode. Shown above the letters when its
+     *  settings tile is on, and inside the settings/clipboard/
+     *  calculator panels. The clipboard button OPENS the clipboard
+     *  panel and never pastes; only the paste button pastes. */
+    private LinearLayout editBar(Prefs.Theme theme, boolean overLetters) {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        bar.setBackground(darkTileBg(theme));
+        bar.setPadding(dp(6), 0, dp(6), 0);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#29231A"),
+                        Color.parseColor("#171410"),
+                        Color.parseColor("#0C0B09")});
+        bg.setCornerRadius(dp(23));
+        bg.setStroke(dp(1), theme.accent);
+        bar.setBackground(bg);
         Object[][] items = {
-            {R.drawable.ic_ms_close, "رجوع للحروف"},
+            {R.drawable.ic_ms_close, overLetters ? "إخفاء شريط التحرير"
+                    : "رجوع للحروف"},
             {R.drawable.ic_ms_select_all, "تحديد الكل"},
             {R.drawable.ic_ms_content_copy, "نسخ"},
             {R.drawable.ic_ms_content_cut, "قص"},
@@ -1782,31 +1832,58 @@ public final class KeyboardService extends InputMethodService
             {R.drawable.ic_ms_assignment, "الحافظة"},
             {R.drawable.ic_ms_edit_note, "وضع التحديد"},
         };
+        editBarButtons.clear();
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
             ImageButton b = new ImageButton(this);
             b.setImageDrawable(icons.sized((Integer) items[i][0],
                     idx == 8 && selectMode ? theme.accent : theme.suggestText,
-                    dp(23)));
+                    dp(24)));
             b.setContentDescription((String) items[i][1]);
             b.setScaleType(android.widget.ImageView.ScaleType.CENTER);
             b.setBackgroundColor(Color.TRANSPARENT);
+            b.setPadding(0, 0, 0, 0);
+            boolean enabled = Logic.editBarEnabled(idx, hasSelection(),
+                    clipboardText() != null && clipboardText().length() > 0);
+            b.setEnabled(enabled);
+            b.setAlpha(enabled ? 1f : 0.35f);
             b.setOnClickListener(v -> {
                 feedback();
-                switch (idx) {
-                    case 0: mode = MODE_LETTERS; refreshKeyboard(); break;
-                    case 1: contextAction(android.R.id.selectAll); break;
-                    case 2: contextAction(android.R.id.copy); break;
-                    case 3: contextAction(android.R.id.cut); break;
-                    case 4: cursorMove(true); break;
-                    case 5: cursorMove(false); break;
-                    case 6: pasteClipboard(); break;
-                    case 7:
+                switch (Logic.editBarAction(idx)) {
+                    case "close":
+                        if (overLetters) {
+                            // X hides the bar itself (saved state off)
+                            prefs.putBool(Prefs.EDIT_BAR_ON, false);
+                        } else {
+                            mode = MODE_LETTERS;
+                        }
+                        refreshKeyboard();
+                        break;
+                    case "selectAll":
+                        contextAction(android.R.id.selectAll);
+                        break;
+                    case "copy":
+                        contextAction(android.R.id.copy);
+                        break;
+                    case "cut":
+                        contextAction(android.R.id.cut);
+                        break;
+                    case "left":
+                        cursorMove(true);
+                        break;
+                    case "right":
+                        cursorMove(false);
+                        break;
+                    case "paste":
+                        pasteClipboard();
+                        break;
+                    case "clipboard":
+                        // opens the clipboard panel — never pastes
                         clipTab = 0;
                         mode = MODE_CLIPBOARD;
                         refreshKeyboard();
                         break;
-                    default:
+                    default: // selectMode
                         selectMode = !selectMode;
                         Toast.makeText(this, selectMode
                                 ? "وضع التحديد: الأسهم توسّع التحديد"
@@ -1815,9 +1892,18 @@ public final class KeyboardService extends InputMethodService
                         break;
                 }
             });
-            bar.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            editBarButtons.add(b);
+            bar.addView(b, new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
         return bar;
+    }
+
+    /** Adds the edit bar to a panel with the shared side padding. */
+    private void addPanelEditBar(Prefs.Theme theme) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        lp.setMargins(dp(6), dp(4), dp(6), dp(4));
+        emojiPanel.addView(editBar(theme, false), lp);
     }
 
     private TextView panelTitle(Prefs.Theme theme, String text) {
@@ -1826,7 +1912,7 @@ public final class KeyboardService extends InputMethodService
         t.setTextSize(16);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(theme.accent);
-        t.setPadding(dp(10), dp(8), dp(10), dp(4));
+        t.setPadding(dp(6), dp(8), dp(6), dp(4));
         return t;
     }
 
@@ -1838,21 +1924,23 @@ public final class KeyboardService extends InputMethodService
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setBackground(goldTileBg(theme));
-        tile.setPadding(dp(2), dp(8), dp(2), dp(6));
+        tile.setPadding(dp(2), dp(8), dp(2), dp(8));
         android.widget.ImageView icon = new android.widget.ImageView(this);
         icon.setImageDrawable(icons.sized(iconRes,
                 Color.parseColor("#191204"), dp(32)));
         tile.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView text = new TextView(this);
         text.setText(label);
-        text.setTextSize(12.5f);
+        text.setTextSize(12);
         text.setTextColor(theme.suggestText);
-        text.setGravity(Gravity.CENTER);
+        text.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         text.setMaxLines(2);
+        text.setMinHeight(dp(34));
+        text.setPadding(dp(2), dp(4), dp(2), 0);
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        wrap.addView(tile, new LinearLayout.LayoutParams(dp(74), dp(74)));
+        wrap.addView(tile, new LinearLayout.LayoutParams(dp(72), dp(72)));
         wrap.addView(text, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -1863,8 +1951,7 @@ public final class KeyboardService extends InputMethodService
     private void buildSettingsPanel(Prefs.Theme theme) {
         emojiPanel.removeAllViews();
         emojiPanel.setBackgroundColor(theme.bg);
-        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        addPanelEditBar(theme);
         if (settingsPage != null) {
             buildSettingsPage(theme, settingsPage);
             return;
@@ -1881,6 +1968,9 @@ public final class KeyboardService extends InputMethodService
             {R.drawable.ic_ms_numbers, "لوحة الأرقام الكبيرة", "numpad"},
             {R.drawable.ic_ms_text_select_start, "مؤشر الكتابة", "cursor"},
             {R.drawable.ic_ms_tune, "تخصيص شريط الأدوات", "toolbar"},
+            {R.drawable.ic_ms_edit_note,
+                    prefs.editBarOn() ? "شريط التحرير ✓" : "شريط التحرير",
+                    "editbar"},
             {R.drawable.ic_ms_spellcheck, "التصحيح والاقتراحات", "correct"},
             {R.drawable.ic_ms_auto_awesome, "زخرفة", "decor"},
             {R.drawable.ic_ms_keyboard_capslock, "الكتابة بحرف كبير", "caps"},
@@ -1900,7 +1990,7 @@ public final class KeyboardService extends InputMethodService
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(4), dp(6), dp(4), dp(8));
+        body.setPadding(dp(3), dp(3), dp(3), dp(6));
         int perRow = 4;
         for (int i = 0; i < tiles.length; i += perRow) {
             LinearLayout row = new LinearLayout(this);
@@ -1911,7 +2001,7 @@ public final class KeyboardService extends InputMethodService
                         (String) tiles[j][1], (String) tiles[j][2]);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(dp(3), dp(5), dp(3), dp(5));
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 row.addView(tile, lp);
             }
             for (int j = Math.min(i + perRow, tiles.length); j < i + perRow; j++)
@@ -1944,6 +2034,17 @@ public final class KeyboardService extends InputMethodService
                 clipTab = 2;
                 mode = MODE_CLIPBOARD;
                 break;
+            case "editbar": {
+                // v4.2: toggle the edit toolbar above the letters;
+                // turning it on goes straight to the letters to use it
+                boolean on = Logic.toggleEditBar(prefs.editBarOn());
+                prefs.putBool(Prefs.EDIT_BAR_ON, on);
+                Toast.makeText(this, on
+                        ? "شريط التحرير ظاهر فوق الكيبورد"
+                        : "شريط التحرير مخفي", Toast.LENGTH_SHORT).show();
+                if (on) mode = MODE_LETTERS;
+                break;
+            }
             case "more":
                 openSettings();
                 return;
@@ -1964,7 +2065,7 @@ public final class KeyboardService extends InputMethodService
                         "مشاركة كيبوردي");
                 return;
             case "bug":
-                shareText("تقرير خطأ — كيبوردي v4.1\nالجهاز: \n"
+                shareText("تقرير خطأ — كيبوردي v4.2\nالجهاز: \n"
                         + "المشكلة: \nخطوات إعادة المشكلة: ",
                         "تقرير الأخطاء");
                 return;
@@ -2038,7 +2139,7 @@ public final class KeyboardService extends InputMethodService
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(8), dp(2), dp(8), dp(10));
+        body.setPadding(dp(6), dp(3), dp(6), dp(8));
         scroll.addView(body);
         emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -2054,11 +2155,11 @@ public final class KeyboardService extends InputMethodService
         b.setAllCaps(false);
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         b.setBackground(tileBackground(theme, false));
-        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
         if (click != null) b.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        lp.setMargins(dp(2), dp(3), dp(2), dp(3));
+        lp.setMargins(0, dp(3), 0, dp(3));
         body.addView(b, lp);
     }
 
@@ -2084,7 +2185,7 @@ public final class KeyboardService extends InputMethodService
         text.setText(label + "   •   " + value + unit);
         text.setTextColor(theme.suggestText);
         text.setTextSize(15);
-        text.setPadding(dp(14), 0, dp(6), 0);
+        text.setPadding(dp(12), 0, dp(6), 0);
         row.addView(text, new LinearLayout.LayoutParams(0, dp(52), 1f));
         Button minus = stripButton("−", theme.accent, true);
         minus.setTextSize(20);
@@ -2106,7 +2207,7 @@ public final class KeyboardService extends InputMethodService
         row.addView(plus, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        lp.setMargins(dp(2), dp(3), dp(2), dp(3));
+        lp.setMargins(0, dp(3), 0, dp(3));
         body.addView(row, lp);
     }
 
@@ -2115,7 +2216,7 @@ public final class KeyboardService extends InputMethodService
         t.setText(text);
         t.setTextColor(theme.hint);
         t.setTextSize(13);
-        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        t.setPadding(dp(6), dp(6), dp(6), dp(6));
         body.addView(t);
     }
 
@@ -2228,7 +2329,7 @@ public final class KeyboardService extends InputMethodService
                         Prefs.NUMBER_ROW, false);
                 settingRow(body, theme, "فتح لوحة الأرقام الكبيرة", null,
                         v -> { mode = MODE_NUMPAD; refreshKeyboard(); });
-                noteRow(body, theme, "أو اضغط مطولًا على مفتاح 123.");
+                noteRow(body, theme, "أو اضغط مفتاح 123 بالصف السفلي مباشرة.");
                 break;
             }
             case "cursor": {
@@ -2270,6 +2371,8 @@ public final class KeyboardService extends InputMethodService
                                     (prefs.suggestSize() + 1) % 4);
                             refreshKeyboard();
                         });
+                toggleRow(body, theme, "شريط التحرير فوق الكيبورد",
+                        Prefs.EDIT_BAR_ON, false);
                 toggleRow(body, theme, "زر الإيموجي بالشريط العلوي",
                         Prefs.TOP_EMOJI, true);
                 toggleRow(body, theme, "زر الميكروفون بالشريط العلوي",
@@ -2345,8 +2448,11 @@ public final class KeyboardService extends InputMethodService
                 body = settingsBody(theme, "الأسئلة الشائعة");
                 noteRow(body, theme, "• تبديل اللغة: اسحب المسافة يمينًا "
                         + "أو يسارًا، أو زر الكرة الأرضية.");
-                noteRow(body, theme, "• لوحة الأرقام الكبيرة: ضغط مطول "
-                        + "على 123، أو من الإعدادات، أو زر «أرقام» بصفحة الرموز.");
+                noteRow(body, theme, "• لوحة الأرقام الكبيرة: اضغط مفتاح "
+                        + "123 بالصف السفلي مباشرة، والرموز من @؟!.");
+                noteRow(body, theme, "• شريط التحرير: بلاطته في الإعدادات "
+                        + "تظهره فوق الكيبورد وتخفيه، وزر الحافظة فيه يفتح "
+                        + "الحافظة ولا يلصق — اللصق بزر اللصق وحده.");
                 noteRow(body, theme, "• الحافظة محلية على جهازك فقط، "
                         + "وتتوقف في حقول كلمة المرور، والقفل يوقف حفظها.");
                 noteRow(body, theme, "• لا إنترنت في الكيبورد: الترجمة "
@@ -2383,8 +2489,7 @@ public final class KeyboardService extends InputMethodService
     private void buildClipboardPanel(Prefs.Theme theme) {
         emojiPanel.removeAllViews();
         emojiPanel.setBackgroundColor(theme.bg);
-        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        addPanelEditBar(theme);
 
         String[] tabs = {"الحافظة", "الجمل المستخدمة", "جمل مزخرفة 🔥",
                 "المفضلة"};
@@ -2403,7 +2508,7 @@ public final class KeyboardService extends InputMethodService
                 clipMenuItem = null;
                 refreshKeyboard();
             });
-            tabRow.addView(tab, new LinearLayout.LayoutParams(0, dp(44), 1f));
+            tabRow.addView(tab, new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
         emojiPanel.addView(tabRow);
 
@@ -2413,6 +2518,7 @@ public final class KeyboardService extends InputMethodService
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(3), dp(3), dp(3), dp(6));
         if (passwordField) {
             noteRow(body, theme, "الحافظة متوقفة في حقول كلمة المرور.");
         } else if (clipTab == 0 && !prefs.clipHistoryOn()) {
@@ -2429,10 +2535,22 @@ public final class KeyboardService extends InputMethodService
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(tileBackground(theme, false));
+            // v4.2: a pinned row is visibly different at a glance —
+            // warmer fill and a clear gold frame, not just the pin
+            if (isPinned) {
+                GradientDrawable pinnedBg = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Color.parseColor("#3A2C14"),
+                                Color.parseColor("#241B0D")});
+                pinnedBg.setCornerRadius(dp(12));
+                pinnedBg.setStroke(dp(2), theme.accent);
+                row.setBackground(pinnedBg);
+            } else {
+                row.setBackground(tileBackground(theme, false));
+            }
             ImageButton more = new ImageButton(this);
             more.setImageDrawable(icons.sized(R.drawable.ic_ms_more_vert,
-                    theme.hint, dp(22)));
+                    theme.hint, dp(24)));
             more.setContentDescription("خيارات العنصر");
             more.setBackgroundColor(Color.TRANSPARENT);
             more.setOnClickListener(v -> {
@@ -2442,9 +2560,14 @@ public final class KeyboardService extends InputMethodService
             });
             row.addView(more, new LinearLayout.LayoutParams(dp(44), dp(52)));
             ImageButton pin = new ImageButton(this);
-            pin.setImageDrawable(icons.sized(R.drawable.ic_ms_push_pin,
-                    isPinned ? theme.accent : theme.hint, dp(22)));
-            pin.setContentDescription(isPinned ? "إلغاء التثبيت" : "تثبيت");
+            // v4.2: pinned = filled dark-gold pin, unpinned = hollow
+            // faded outline, so the state reads instantly
+            pin.setImageDrawable(icons.sized(
+                    isPinned ? R.drawable.ic_ms_push_pin_filled
+                            : R.drawable.ic_ms_push_pin,
+                    isPinned ? theme.accent : theme.hint, dp(24)));
+            pin.setAlpha(isPinned ? 1f : 0.55f);
+            pin.setContentDescription(isPinned ? "مثبت — إلغاء التثبيت" : "تثبيت");
             pin.setBackgroundColor(Color.TRANSPARENT);
             pin.setOnClickListener(v -> {
                 feedback();
@@ -2469,7 +2592,7 @@ public final class KeyboardService extends InputMethodService
             row.addView(text, new LinearLayout.LayoutParams(0, dp(52), 1f));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             body.addView(row, lp);
             if (value.equals(clipMenuItem)) {
                 LinearLayout actions = new LinearLayout(this);
@@ -2550,7 +2673,7 @@ public final class KeyboardService extends InputMethodService
                         break;
                 }
             });
-            bottom.addView(b, new LinearLayout.LayoutParams(0, dp(50), 1f));
+            bottom.addView(b, new LinearLayout.LayoutParams(0, dp(52), 1f));
         }
         emojiPanel.addView(bottom, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
@@ -2670,8 +2793,7 @@ public final class KeyboardService extends InputMethodService
     private void buildCalcPanel(Prefs.Theme theme) {
         emojiPanel.removeAllViews();
         emojiPanel.setBackgroundColor(theme.bg);
-        emojiPanel.addView(editBar(theme), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        addPanelEditBar(theme);
         TextView display = new TextView(this);
         display.setText(calcExpr.length() == 0 ? "0" : calcExpr);
         display.setTextSize(30);
@@ -2680,17 +2802,17 @@ public final class KeyboardService extends InputMethodService
         display.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         display.setSingleLine(true);
         display.setEllipsize(android.text.TextUtils.TruncateAt.START);
-        display.setPadding(dp(16), dp(4), dp(16), dp(2));
+        display.setPadding(dp(12), dp(2), dp(12), 0);
         emojiPanel.addView(display, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
         TextView result = new TextView(this);
         result.setText(calcResult);
         result.setTextSize(19);
         result.setTextColor(theme.accent);
         result.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        result.setPadding(dp(16), 0, dp(16), dp(4));
+        result.setPadding(dp(12), 0, dp(12), dp(2));
         emojiPanel.addView(result, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(30)));
 
         String[][] rows = {
             {"C", "⌫", "%", "÷"},
@@ -2701,7 +2823,7 @@ public final class KeyboardService extends InputMethodService
         };
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setPadding(dp(4), dp(2), dp(4), dp(6));
+        grid.setPadding(dp(3), dp(3), dp(3), dp(6));
         for (String[] rowKeys : rows) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2719,7 +2841,7 @@ public final class KeyboardService extends InputMethodService
                 b.setBackground(gold ? goldTileBg(theme) : darkTileBg(theme));
                 b.setOnClickListener(v -> { feedback(); onCalcKey(k); });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, dp(52), 1f);
+                        0, dp(42), 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 row.addView(b, lp);
             }
@@ -2789,14 +2911,14 @@ public final class KeyboardService extends InputMethodService
             final String s = sym;
             Button b = new Button(this);
             b.setText(s);
-            b.setTextSize(19);
+            b.setTextSize(18);
             b.setTextColor(theme.suggestText);
             b.setAllCaps(false);
             b.setBackground(darkTileBg(theme));
             b.setOnClickListener(v -> { feedback(); commitRaw(s); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    dp(56), dp(50));
-            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                    dp(54), dp(48));
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             side.addView(b, lp);
         }
         Button letters = new Button(this);
@@ -2812,12 +2934,12 @@ public final class KeyboardService extends InputMethodService
             refreshKeyboard();
         });
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                dp(56), dp(50));
-        llp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                dp(54), dp(48));
+        llp.setMargins(dp(3), dp(3), dp(3), dp(3));
         side.addView(letters, llp);
         sideScroll.addView(side);
         main.addView(sideScroll, new LinearLayout.LayoutParams(
-                dp(62), LinearLayout.LayoutParams.MATCH_PARENT));
+                dp(60), LinearLayout.LayoutParams.MATCH_PARENT));
 
         // big digits
         boolean arabicDigits = prefs.numpadArabic();
@@ -2848,7 +2970,7 @@ public final class KeyboardService extends InputMethodService
                         refreshKeyboard();
                     });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                            0, dp(58), 1f);
+                            0, dp(54), 1f);
                     lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                     row.addView(b, lp);
                     continue;
@@ -2872,7 +2994,7 @@ public final class KeyboardService extends InputMethodService
                     return false;
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, dp(58), 1f);
+                        0, dp(54), 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 row.addView(b, lp);
             }
@@ -2887,7 +3009,7 @@ public final class KeyboardService extends InputMethodService
         gold.setOrientation(LinearLayout.VERTICAL);
         ImageButton delete = new ImageButton(this);
         delete.setImageDrawable(icons.sized(R.drawable.ic_ms_backspace,
-                Color.parseColor("#191204"), dp(26)));
+                Color.parseColor("#191204"), dp(24)));
         delete.setContentDescription("حذف");
         delete.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         delete.setBackground(goldTileBg(theme));
@@ -2970,7 +3092,7 @@ public final class KeyboardService extends InputMethodService
         if (enterAction == EditorInfo.IME_ACTION_SEARCH) {
             ImageButton action = new ImageButton(this);
             action.setImageDrawable(icons.sized(R.drawable.ic_ms_search,
-                    Color.parseColor("#191204"), dp(26)));
+                    Color.parseColor("#191204"), dp(24)));
             action.setContentDescription("بحث");
             action.setScaleType(android.widget.ImageView.ScaleType.CENTER);
             action.setBackground(goldTileBg(theme));

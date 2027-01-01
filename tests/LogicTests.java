@@ -283,8 +283,8 @@ public final class LogicTests {
         eq("royal bottom count", 7, royal.rows.get(3).keys.size());
         check("royal bottom sym gold", royal.rows.get(3).keys.get(0).gold
                 && royal.rows.get(3).keys.get(0).action == Layouts.A_SYMBOLS);
-        check("royal bottom 123 gold", royal.rows.get(3).keys.get(1).gold
-                && royal.rows.get(3).keys.get(1).action == Layouts.A_SYMBOLS2);
+        check("royal bottom 123 gold numpad", royal.rows.get(3).keys.get(1).gold
+                && royal.rows.get(3).keys.get(1).action == Layouts.A_NUMPAD);
         check("royal bottom globe", royal.rows.get(3).keys.get(2).action
                 == Layouts.A_LANG);
         boolean royalHasArrows = false;
@@ -400,6 +400,47 @@ public final class LogicTests {
                 Logic.clearUnpinned(clipHist, pinned));
         check("clear no pinned empties",
                 Logic.clearUnpinned(clipHist, new ArrayList<String>()).isEmpty());
+
+        // ---- v4.2: 123 direct, edit bar, clipboard button ----
+        Layouts.Key num123 = findKey(royal, "123");
+        check("bottom 123 opens numpad directly",
+                num123 != null && num123.action == Layouts.A_NUMPAD);
+        Layouts.Layout english = Layouts.english(false, false, false,
+                false, "↵", "English");
+        check("english 123 opens numpad",
+                findKey(english, "123").action == Layouts.A_NUMPAD);
+        check("symbols1 123 opens numpad",
+                findKey(sym1, "123").action == Layouts.A_NUMPAD);
+        check("symbols2 123 opens numpad",
+                findKey(sym2, "123").action == Layouts.A_NUMPAD);
+        check("symbols stay on @ key",
+                royal.rows.get(3).keys.get(0).action == Layouts.A_SYMBOLS);
+        eq("edit bar order", "close,selectAll,copy,cut,left,right,"
+                + "paste,clipboard,selectMode",
+                String.join(",", Logic.EDIT_BAR_ACTIONS));
+        check("clipboard button opens, never pastes",
+                "clipboard".equals(Logic.editBarAction(7))
+                        && !"paste".equals(Logic.editBarAction(7)));
+        check("only paste button pastes",
+                "paste".equals(Logic.editBarAction(6)));
+        check("copy disabled without selection",
+                !Logic.editBarEnabled(2, false, true)
+                        && Logic.editBarEnabled(2, true, false));
+        check("cut disabled without selection",
+                !Logic.editBarEnabled(3, false, true));
+        check("paste disabled without clip",
+                !Logic.editBarEnabled(6, true, false)
+                        && Logic.editBarEnabled(6, false, true));
+        check("clipboard button always enabled",
+                Logic.editBarEnabled(7, false, false));
+        check("edit bar visible when on over letters",
+                Logic.editBarVisible(true, false));
+        check("edit bar hidden in panels (own copy there)",
+                !Logic.editBarVisible(true, true));
+        check("edit bar hidden when off",
+                !Logic.editBarVisible(false, false));
+        check("edit bar toggle flips saved state",
+                Logic.toggleEditBar(false) && !Logic.toggleEditBar(true));
 
         System.out.println("Tests: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);

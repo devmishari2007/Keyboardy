@@ -1,5 +1,15 @@
 # سجل التغييرات / Changelog
 
+## v4.2
+- شريط التحرير يطلع بزر «شريط التحرير» في شبكة إعدادات الكيبورد: يظهر فوق الحروف بحالة محفوظة ويختفي بضغطة ثانية أو بزر الإغلاق، بشكله الأسود ذي الإطار الذهبي الدائري وأيقونات ذهبية موحدة وحالات تعطيل واضحة (نسخ/قص بلا تحديد، لصق بلا محتوى). زر الحافظة فيه يفتح لوحة الحافظة ولا يلصق أبدًا — اللصق بزر اللصق وحده.
+- The edit toolbar now toggles from its “شريط التحرير” settings tile: it appears above the letters with saved state and hides on a second tap or its close button, in the black pill shape with thin gold frame, uniform gold icons and clear disabled states (copy/cut without a selection, paste with an empty clipboard). Its clipboard button opens the clipboard panel and never pastes — only the paste button pastes.
+- دبوس التثبيت بالحافظة يتميّز فورًا: المثبت دبوس ممتلئ ذهبي غامق وصف بإطار ذهبي وخلفية أدفأ، وغير المثبت دبوس مفرّغ باهت.
+- Pinned clipboard items now stand out at a glance: filled dark-gold push-pin plus a gold-framed warmer row, versus a hollow faded pin when unpinned.
+- مفتاح 123 بالصف السفلي يدخل لوحة الأرقام الكبيرة بضغطة عادية مباشرة (لا ضغط مطول ولا صفحة رموز أولًا)؛ الرموز من @؟!، ومن لوحة الأرقام @؟! للرموز وابج/ABC للحروف.
+- The bottom-row 123 key now opens the big number pad with a plain tap (no long-press, no symbols page first); symbols stay on @؟!, and from the pad @؟! goes to symbols and ابج/ABC back to letters.
+- تدقيق بصري شامل بنظام مقاسات واحد (حشوة جانبية 6dp، فجوات 3dp، شريط 46dp، أيقونات شريط 24dp وبلاطات 32dp، زوايا 12dp): إصلاح قص حروف ض/ش على الصفوف الضيقة، أسماء بلاطات الإعدادات، فيض لوحة الأرقام والحاسبة عن مساحتهما، وتوحيد الحشوات والأيقونات بكل اللوحات.
+- Full visual audit under one sizing system (6dp side padding, 3dp gaps, 46dp bars, 24dp bar icons, 32dp tile icons, 12dp corners): fixed ض/ش letter clipping on narrow rows, settings tile labels, number-pad and calculator overflow, and unified padding/icons across panels.
+
 ## v4.1
 - لوحة أرقام كبيرة: عمود رموز جانبي قابل للتمرير، أرقام كبيرة، عمود ذهبي (حذف متكرر، ١٢٣٤ لتبديل الأرقام عربية/غربية، مسافة، @؟!، زر بحث/إدخال) وفقاعة معاينة. الدخول بضغط مطول على 123 أو من الإعدادات أو زر «أرقام» بصفحة الرموز.
 - Big number pad: scrollable side symbol column, large digits, gold action column (repeating delete, ١٢٣٤ Arabic/Western digit toggle, space, @؟!, search/enter action) and a preview bubble. Open by long-pressing 123, from settings, or the symbols-page button.

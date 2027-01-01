@@ -94,11 +94,13 @@ public final class Layouts {
         return d;
     }
 
-    /** v4.0 bottom row, shaped like a real keyboard: @؟! / 123 (or
+    /** Bottom row, shaped like a real keyboard: @؟! / 123 (or
      *  أبجد / 123 on symbol pages), globe language key, comma, a very
-     *  wide space bar (tap = space, drag = cursor, long-press = voice),
-     *  dot, gold enter. No cursor arrows here any more — they stole
-     *  space-bar width; cursor lives on the space drag + tools panel.
+     *  wide space bar (tap = space, swipe = language, long-press =
+     *  voice), dot, gold enter. v4.2: a plain tap on the bottom 123
+     *  key opens the big number pad directly (user correction — no
+     *  long-press, no symbol page first); symbols stay on @؟! and the
+     *  pad's own @؟! key, letters on ابج/ABC.
      *  @param symbolsPage 0 = letter layout, 1/2 = symbol page shown. */
     private static Key[] bottomRowV4(boolean arabic, String enterLabel,
                                      String spaceLabel, int symbolsPage) {
@@ -107,10 +109,10 @@ public final class Layouts {
         if (symbolsPage == 0) {
             first = fn("\u200E@\u200E؟\u200E!", A_SYMBOLS, 1.05f).gold();
             first.alternates = new String[]{"@", "؟", "!"};
-            num = fn("123", A_SYMBOLS2, 1.05f).gold();
+            num = fn("123", A_NUMPAD, 1.05f).gold();
         } else {
             first = fn(arabic ? "ابج" : "ABC", A_LETTERS, 1.05f).gold();
-            num = fn("123", symbolsPage == 1 ? A_SYMBOLS2 : A_SYMBOLS, 1.05f).gold();
+            num = fn("123", A_NUMPAD, 1.05f).gold();
         }
         Key globe = fn(arabic ? "EN" : "ع", A_LANG, 0.85f);
         Key comma = k(arabic ? "،" : ",").w(0.75f);

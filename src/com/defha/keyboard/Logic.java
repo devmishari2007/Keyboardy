@@ -554,6 +554,41 @@ public final class Logic {
         return s;
     }
 
+    // ---------- v4.2: edit toolbar decisions ----------
+
+    /** Edit-bar button order (user screenshot): close, select all, copy,
+     *  cut, cursor left, cursor right, paste, clipboard, select mode.
+     *  The clipboard button OPENS the clipboard panel; only the paste
+     *  button pastes — the two must never be confused. */
+    public static final String[] EDIT_BAR_ACTIONS = {
+        "close", "selectAll", "copy", "cut", "left", "right",
+        "paste", "clipboard", "selectMode"
+    };
+
+    public static String editBarAction(int index) {
+        return index >= 0 && index < EDIT_BAR_ACTIONS.length
+                ? EDIT_BAR_ACTIONS[index] : "";
+    }
+
+    /** Whether an edit-bar button is enabled: copy/cut need a selection,
+     *  paste needs clipboard content, everything else always works. */
+    public static boolean editBarEnabled(int index, boolean hasSelection,
+                                         boolean hasClip) {
+        String a = editBarAction(index);
+        if ("copy".equals(a) || "cut".equals(a)) return hasSelection;
+        if ("paste".equals(a)) return hasClip;
+        return a.length() > 0;
+    }
+
+    /** Edit bar visibility: the saved settings toggle, and only over the
+     *  key board itself (panels carry their own copy of the bar). */
+    public static boolean editBarVisible(boolean prefOn, boolean panelOpen) {
+        return prefOn && !panelOpen;
+    }
+
+    /** Toggling the settings tile flips the saved state. */
+    public static boolean toggleEditBar(boolean prefOn) { return !prefOn; }
+
     // ---------- backup format ----------
 
     public static final int BACKUP_VERSION = 2;

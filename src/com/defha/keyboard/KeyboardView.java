@@ -79,10 +79,6 @@ public final class KeyboardView extends View {
             } else if (pressedKey.action == Layouts.A_SHIFT) {
                 longPressFired = true;
                 if (listener != null) listener.onAlternate("\u0001caps", false);
-            } else if (pressedKey.action == Layouts.A_SYMBOLS2) {
-                // long-press 123 opens the big number pad (v4.1)
-                longPressFired = true;
-                if (listener != null) listener.onAlternate("\u0001numpad", false);
             } else if (pressedKey.action == Layouts.A_SPACE) {
                 // microphone drawn on the space bar: long-press = voice input
                 longPressFired = true;
@@ -372,11 +368,16 @@ public final class KeyboardView extends View {
                     textPaint.setTextSize(size);
                     textPaint.setTypeface(keyTypeface(k));
                     String label = k.label;
-                    float maxW = k.w - dp(6);
-                    if (textPaint.measureText(label) > maxW) {
-                        float scaled = size * maxW / textPaint.measureText(label);
-                        if (scaled >= dp(10)) {
-                            textPaint.setTextSize(scaled);
+                    // v4.2: Arabic glyph ink (ض/ش…) is wider than its
+                    // advance on narrow 11-key rows, so keep a real
+                    // inset and always scale the glyph to fit inside
+                    // the key instead of clipping its edges.
+                    float maxW = k.w - dp(10);
+                    float measured = textPaint.measureText(label);
+                    if (measured > maxW && measured > 0) {
+                        float scaled = size * maxW / measured;
+                        if (scaled >= dp(10) || label.length() <= 2) {
+                            textPaint.setTextSize(Math.max(scaled, dp(9)));
                         } else {
                             textPaint.setTextSize(dp(11) * fontScale);
                             int count = textPaint.breakText(label, true, maxW, null);
@@ -418,7 +419,7 @@ public final class KeyboardView extends View {
         float cy = k.y + k.h / 2f;
         switch (k.action) {
             case Layouts.A_DELETE:
-                icons.draw(canvas, R.drawable.ic_ms_backspace, cx, cy, dp(26), ink);
+                icons.draw(canvas, R.drawable.ic_ms_backspace, cx, cy, dp(24), ink);
                 return true;
             case Layouts.A_SHIFT:
                 if ("⇧".equals(k.label)) {
@@ -434,14 +435,14 @@ public final class KeyboardView extends View {
             case Layouts.A_ENTER:
                 if (!"↵".equals(k.label)) return false;
                 icons.draw(canvas, R.drawable.ic_ms_keyboard_return,
-                        cx, cy, dp(26), ink);
+                        cx, cy, dp(24), ink);
                 return true;
             case Layouts.A_LANG:
-                icons.draw(canvas, R.drawable.ic_ms_globe, cx, cy, dp(23), ink);
+                icons.draw(canvas, R.drawable.ic_ms_globe, cx, cy, dp(24), ink);
                 return true;
             case Layouts.A_EMOJI:
                 icons.draw(canvas, R.drawable.ic_ms_sentiment_satisfied,
-                        cx, cy, dp(23), ink);
+                        cx, cy, dp(24), ink);
                 return true;
             case Layouts.A_LEFT:
                 icons.draw(canvas, R.drawable.ic_ms_chevron_left, cx, cy, dp(24), ink);
@@ -455,7 +456,7 @@ public final class KeyboardView extends View {
                 // swipe left/right = switch language, long-press = voice.
                 String label = k.label == null ? "" : k.label;
                 if (label.length() == 0) {
-                    icons.draw(canvas, R.drawable.ic_ms_mic, cx, cy, dp(22), ink);
+                    icons.draw(canvas, R.drawable.ic_ms_mic, cx, cy, dp(24), ink);
                     return true;
                 }
                 textPaint.setColor(ink);
@@ -465,7 +466,7 @@ public final class KeyboardView extends View {
                 Paint.FontMetrics fm = textPaint.getFontMetrics();
                 float ty = cy - (fm.ascent + fm.descent) / 2f;
                 icons.draw(canvas, R.drawable.ic_ms_mic,
-                        cx - tw / 2f - dp(17), cy, dp(20), ink);
+                        cx - tw / 2f - dp(18), cy, dp(22), ink);
                 canvas.drawText(label, cx + dp(8), ty, textPaint);
                 return true;
             }

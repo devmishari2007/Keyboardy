@@ -614,6 +614,9 @@ public final class MainActivity extends Activity {
                     langValue.setText(which == 1 ? "English" : "العربية");
                 }).show());
         c.addView(langRow);
+        switchRow(c, "شريط التحرير فوق الكيبورد",
+                "تحديد ونسخ وقص ولصق وحافظة فوق الحروف، يُبدَّل أيضًا من بلاطته بإعدادات الكيبورد",
+                Prefs.EDIT_BAR_ON, false);
         switchRow(c, "معاينة الحرف", "فقاعة كبيرة فوق المفتاح أثناء الضغط",
                 Prefs.PREVIEW, true);
         switchRow(c, "الحروف البديلة بالضغط المطول", "أ إ آ والتشكيل والرموز فوق المفاتيح",

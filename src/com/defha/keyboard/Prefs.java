@@ -108,6 +108,8 @@ public final class Prefs {
     public static final String TOP_EMOJI = "top_emoji";         // top-bar emoji button
     public static final String TOP_MIC = "top_mic";             // top-bar mic button
     public static final String NUMPAD_ARABIC = "numpad_arabic"; // Arabic-Indic digits
+    // v4.2: edit toolbar shown above the letters (settings tile toggle)
+    public static final String EDIT_BAR_ON = "edit_bar_on";
 
     public static final String[] GESTURE_NAMES = Logic.GESTURE_NAMES;
     public static final String[] AR_LAYOUT_NAMES = {
@@ -258,6 +260,7 @@ public final class Prefs {
     public boolean topEmoji() { return getBool(TOP_EMOJI, true); }
     public boolean topMic() { return getBool(TOP_MIC, true); }
     public boolean numpadArabic() { return getBool(NUMPAD_ARABIC, false); }
+    public boolean editBarOn() { return getBool(EDIT_BAR_ON, false); }
 
     public static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -508,7 +511,7 @@ public final class Prefs {
         CURSOR_ARROWS, AUTO_EN_FIELDS, AUTO_SUBMIT_SEARCH, BIGRAM_ON, ROW_PHRASES,
         ROW_EMOJI_QUICK, ROW_DECOR, EXTRA_ROWS_ALL, EXTRA_ROW_ACTIVE, CLIP_HISTORY_ON,
         CLIP_LOCK, FONT_STYLE, THEME_BRIGHTNESS, SLIDE_REPLACE, TOP_EMOJI, TOP_MIC,
-        NUMPAD_ARABIC
+        NUMPAD_ARABIC, EDIT_BAR_ON
     };
 
     public String exportBackup() {
