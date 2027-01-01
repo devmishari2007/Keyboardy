@@ -101,9 +101,14 @@ public final class KeyboardService extends InputMethodService
     private boolean selectMode = false;
     private int selStart = -1;
     private int selEnd = -1;
-    private int emojiCategory = 1; // 0 recent, 1..N categories, N+1 text faces
+    private int emojiCategory = 1; // legacy category state (kept for data)
     private String emojiKeyword = null; // Arabic keyword chip filter
     private String emojiToneBase = null; // long-pressed emoji awaiting tone
+    private int emojiTopTab = 0;       // 0 emoji, 1 kaomoji, 2 greetings
+    private int emojiSection = 1;      // current continuous-scroll section
+    private int emojiScrollY = 0;      // preserved across panel rebuilds
+    private int emojiPendingSection = -1;
+    private boolean emojiSearchOpen = false;
     private String settingsPage = null;   // null = settings tile grid
     private int clipTab = 0;              // 0 history,1 used,2 decorated,3 favourites
     private String clipMenuItem = null;   // item with its action row open
@@ -533,6 +538,10 @@ public final class KeyboardService extends InputMethodService
             panelLp.height = dp(landscape ? 240 : boardDp + 140);
         else if (mode == MODE_NUMPAD)
             panelLp.height = dp(landscape ? 200 : boardDp + 46);
+        else if (mode == MODE_EMOJI)
+            // v4.5: chips + at least two full emoji rows + category
+            // tabs + bottom row, at every keyboard size
+            panelLp.height = dp(landscape ? 202 : boardDp + 42);
         else
             panelLp.height = dp(landscape ? 170 : boardDp);
         emojiPanel.setLayoutParams(panelLp);
@@ -972,6 +981,7 @@ public final class KeyboardService extends InputMethodService
                                 : mode == MODE_NUMPAD ? "لوحة الأرقام" : "كيبوردي",
                         theme.hint, false, null);
                 hideStripSlotsFrom(1);
+                fitStripSlots(1);
                 return;
             }
 
@@ -1024,6 +1034,7 @@ public final class KeyboardService extends InputMethodService
                 shown = 1;
             }
             hideStripSlotsFrom(shown);
+            fitStripSlots(shown);
         } finally {
             refreshingStrip = false;
         }
@@ -1058,10 +1069,11 @@ public final class KeyboardService extends InputMethodService
             b.setBackgroundColor(Color.TRANSPARENT);
             b.setAllCaps(false);
             b.setSingleLine(true);
-            b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            b.setEllipsize(null); // v4.5: suggestions never show "co…"
             b.setMinWidth(0);
             b.setMinimumWidth(0);
-            b.setPadding(dp(6), 0, dp(6), 0);
+            b.setPadding(dp(4), 0, dp(4), 0);
+            b.setIncludeFontPadding(false);
             stripRow.addView(b, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.MATCH_PARENT, 1f));
             stripSlots[i] = b;
@@ -1076,14 +1088,48 @@ public final class KeyboardService extends InputMethodService
         b.setTextColor(color);
         b.setTextSize(strong ? 19 : 17);
         b.setTypeface(strong ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        // slot width follows label length so a full phrase completion
-        // («عليكم ورحمة الله وبركاته») fits instead of ellipsizing
-        LinearLayout.LayoutParams lp =
-                (LinearLayout.LayoutParams) b.getLayoutParams();
-        lp.weight = Math.max(4f, Math.min(20f, label.length()));
-        b.setLayoutParams(lp);
+        // Width is redistributed by measured text in fitStripSlots();
+        // character count alone starved short strong suggestions
+        // («com» rendered as «co…» beside computer/coming).
         b.setOnClickListener(click);
         if (i > 0) stripDividers[i - 1].setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * v4.5: fit every visible suggestion in full. Slot weights follow
+     * the measured text width (not character count), and if the row
+     * still overflows the font shrinks uniformly by the exact factor
+     * from Logic.suggestionScale. No ellipsize, ever.
+     */
+    private void fitStripSlots(int shown) {
+        if (shown <= 0) return;
+        float available = stripRow.getWidth();
+        if (available <= 0) {
+            available = getResources().getDisplayMetrics().widthPixels
+                    - dp(44) // menu
+                    - (prefs.topEmoji() ? dp(46) : 0)
+                    - (prefs.topMic() ? dp(46) : 0);
+        }
+        available -= dp(Math.max(0, shown - 1)); // dividers
+        float[] required = new float[shown];
+        float[] baseSizes = new float[shown];
+        for (int i = 0; i < shown; i++) {
+            Button b = stripSlots[i];
+            baseSizes[i] = i == 0 ? 19f : 17f;
+            b.setTextSize(baseSizes[i]);
+            required[i] = b.getPaint().measureText(
+                    b.getText() == null ? "" : b.getText().toString())
+                    + b.getPaddingLeft() + b.getPaddingRight() + dp(2);
+        }
+        float scale = Logic.suggestionScale(required, available);
+        for (int i = 0; i < shown; i++) {
+            Button b = stripSlots[i];
+            b.setTextSize(Math.max(9f, baseSizes[i] * scale));
+            LinearLayout.LayoutParams lp =
+                    (LinearLayout.LayoutParams) b.getLayoutParams();
+            lp.weight = Math.max(1f, required[i] * scale);
+            b.setLayoutParams(lp);
+        }
     }
 
     private void hideStripSlots() { hideStripSlotsFrom(0); }
@@ -1157,43 +1203,119 @@ public final class KeyboardService extends InputMethodService
 
     // ---------- emoji panel ----------
 
-    /** v4.3 emoji panel: recent tab first, then faces / hearts /
-     *  hands / nature / food / activities / travel / objects /
-     *  symbols / flags, then text faces. Arabic keyword chips filter
-     *  by meaning (حب، ضحك، نار…). One tap inserts and remembers the
-     *  emoji in recents; the panel stays open, back returns to letters.
-     *  All system emoji — no online GIF (the app has no INTERNET). */
+    /** v4.5 emoji panel, reference layout: top tabs
+     *  (إيموجي | وجوه نصية | تحيات مزخرفة), then ONE continuous
+     *  vertical scroll — recent, faces & hearts, people/hands/
+     *  activities, nature, food, travel, objects & clothes, symbols,
+     *  flags (Arab countries first) — no separate pages. The bottom
+     *  category icon bar jumps to a section and highlights the section
+     *  currently scrolled to. Search chips, delete, back-to-keyboard
+     *  and settings are all present. System emoji only: no drawing or
+     *  sticker pack is claimed, and no online GIF (no INTERNET). */
     private void buildEmojiPanel(Prefs.Theme theme) {
         emojiPanel.removeAllViews();
         emojiPanel.setBackgroundColor(theme.bg);
-        int textFacesTab = Dict.EMOJI_CATEGORIES.length + 1;
-        if (emojiCategory < 0 || emojiCategory > textFacesTab)
-            emojiCategory = 1;
 
-        // Arabic keyword search chips
-        HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        chipsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout chips = new LinearLayout(this);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(dp(6), 0, dp(6), 0);
-        for (String[] row : Dict.EMOJI_KEYWORDS) {
-            final String keyword = row[0];
-            boolean active = keyword.equals(emojiKeyword);
-            Button chip = stripButton("🔎 " + keyword,
-                    active ? theme.accent : theme.hint, active);
-            chip.setTextSize(13);
-            chip.setOnClickListener(v -> {
-                emojiKeyword = active ? null : keyword;
+        // ---- top tabs + settings / search / back ----
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        ImageButton back = iconButton(R.drawable.ic_ms_keyboard,
+                theme.suggestText, "رجوع للكيبورد");
+        back.setOnClickListener(v -> {
+            feedback(); mode = MODE_LETTERS; refreshKeyboard();
+        });
+        top.addView(back, new LinearLayout.LayoutParams(dp(42), dp(44)));
+        String[] topNames = {"إيموجي", "وجوه نصية", "تحيات مزخرفة"};
+        float[] topWeights = {1f, 1.25f, 1.55f};
+        for (int i = 0; i < topNames.length; i++) {
+            final int tab = i;
+            boolean active = emojiTopTab == i;
+            Button b = stripButton(topNames[i],
+                    active ? Color.parseColor("#191204") : theme.suggestText,
+                    active);
+            b.setTextSize(13.5f);
+            b.setSingleLine(true);
+            b.setEllipsize(null);
+            b.setPadding(dp(4), dp(4), dp(4), dp(4));
+            if (active) {
+                GradientDrawable bg = new GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{Color.parseColor("#F2D492"), theme.accent});
+                bg.setCornerRadius(dp(12));
+                b.setBackground(bg);
+            }
+            b.setOnClickListener(v -> {
+                feedback();
+                emojiTopTab = tab;
+                emojiScrollY = 0;
                 refreshKeyboard();
             });
-            chips.addView(chip);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, dp(40), topWeights[i]);
+            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            top.addView(b, lp);
         }
-        chipsScroll.addView(chips);
-        emojiPanel.addView(chipsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+        ImageButton search = iconButton(R.drawable.ic_ms_search,
+                emojiSearchOpen || emojiKeyword != null
+                        ? theme.accent : theme.suggestText, "بحث إيموجي");
+        search.setOnClickListener(v -> {
+            feedback();
+            emojiTopTab = 0;
+            emojiSearchOpen = !emojiSearchOpen;
+            if (!emojiSearchOpen) emojiKeyword = null;
+            refreshKeyboard();
+        });
+        top.addView(search, new LinearLayout.LayoutParams(dp(42), dp(44)));
+        ImageButton settings = iconButton(R.drawable.ic_ms_settings,
+                theme.suggestText, "الإعدادات");
+        settings.setOnClickListener(v -> {
+            feedback();
+            settingsPage = null;
+            mode = MODE_SETTINGS;
+            refreshKeyboard();
+        });
+        top.addView(settings, new LinearLayout.LayoutParams(dp(42), dp(44)));
+        emojiPanel.addView(top, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
 
-        if (emojiToneBase != null) {
+        // ---- Arabic keyword search chips (emoji tab, on demand) ----
+        if (emojiTopTab == 0 && (emojiSearchOpen || emojiKeyword != null)) {
+            HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
+            chipsScroll.setHorizontalScrollBarEnabled(false);
+            chipsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            chips.setPadding(dp(8), 0, dp(8), 0);
+            for (String[] row : Dict.EMOJI_KEYWORDS) {
+                final String keyword = row[0];
+                boolean active = keyword.equals(emojiKeyword);
+                Button chip = stripButtonIcon(keyword, R.drawable.ic_ms_search,
+                        active ? theme.accent : theme.hint, active);
+                chip.setTextSize(13);
+                chip.setSingleLine(true);
+                chip.setEllipsize(null);
+                chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+                chip.setOnClickListener(v -> {
+                    emojiKeyword = active ? null : keyword;
+                    emojiScrollY = 0;
+                    refreshKeyboard();
+                });
+                LinearLayout.LayoutParams chipLp =
+                        new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT, dp(36));
+                chipLp.setMargins(dp(2), dp(1), dp(2), dp(1));
+                chips.addView(chip, chipLp);
+            }
+            chipsScroll.addView(chips);
+            emojiPanel.addView(chipsScroll, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(38)));
+        }
+
+        // ---- skin-tone strip (long-press a person/hand emoji) ----
+        if (emojiTopTab == 0 && emojiToneBase != null) {
             LinearLayout tones = new LinearLayout(this);
             tones.setOrientation(LinearLayout.HORIZONTAL);
             tones.setGravity(Gravity.CENTER);
@@ -1218,117 +1340,225 @@ public final class KeyboardService extends InputMethodService
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
         }
 
+        // ---- continuous scroll ----
         ScrollView scroll = new ScrollView(this);
-        LinearLayout grid = new LinearLayout(this);
-        grid.setOrientation(LinearLayout.VERTICAL);
-        List<String> items;
-        if (emojiKeyword != null) {
-            items = Logic.emojiForKeyword(emojiKeyword);
-        } else if (emojiCategory == 0) {
-            items = prefs.recentEmoji();
-        } else if (emojiCategory == textFacesTab) {
-            items = new java.util.ArrayList<>(
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        final java.util.List<View> sectionHeaders = new java.util.ArrayList<>();
+        if (emojiTopTab == 1) {
+            // kaomoji / text faces
+            List<String> items = new java.util.ArrayList<>(
                     java.util.Arrays.asList(Dict.TEXT_FACES));
             items.addAll(prefs.smileys());
+            addEmojiSection(content, theme, "وجوه نصية", items, 4, true,
+                    sectionHeaders);
+        } else if (emojiTopTab == 2) {
+            // decorated greetings: our editable phrases, by category
+            for (Map.Entry<String, List<String>> e : prefs.phrases().entrySet())
+                addPhraseSection(content, theme, e.getKey(), e.getValue(),
+                        sectionHeaders);
+        } else if (emojiKeyword != null) {
+            addEmojiSection(content, theme, "نتائج «" + emojiKeyword + "»",
+                    Logic.emojiForKeyword(emojiKeyword), 8, false,
+                    sectionHeaders);
         } else {
-            items = java.util.Arrays.asList(Dict.EMOJI[emojiCategory - 1]);
+            for (int section = 0;
+                 section < Logic.EMOJI_SECTION_NAMES.length; section++) {
+                addEmojiSection(content, theme,
+                        Logic.EMOJI_SECTION_NAMES[section],
+                        Logic.emojiSectionItems(section, prefs.recentEmoji()),
+                        8, false, sectionHeaders);
+            }
         }
-        boolean textFaces = emojiKeyword == null
-                && emojiCategory == textFacesTab;
-        int perRow = textFaces ? 4 : 8;
+        scroll.addView(content);
+        emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (emojiTopTab != 0) {
+            emojiPanel.addView(panelBottomRow(theme));
+            scroll.post(() -> scroll.scrollTo(0, emojiScrollY));
+            return;
+        }
+
+        // ---- bottom category icon bar + delete ----
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        final Button[] sectionButtons =
+                new Button[Logic.EMOJI_SECTION_NAMES.length];
+        for (int i = 0; i < Logic.EMOJI_SECTION_NAMES.length; i++) {
+            final int section = i;
+            Button b = new Button(this);
+            b.setText(Logic.EMOJI_SECTION_GLYPHS[i]);
+            b.setTextSize(19);
+            b.setAllCaps(false);
+            b.setContentDescription(Logic.EMOJI_SECTION_NAMES[i]);
+            b.setPadding(0, 0, 0, 0);
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setOnClickListener(v -> {
+                feedback();
+                if (emojiKeyword != null) {
+                    emojiKeyword = null;
+                    emojiPendingSection = section;
+                    refreshKeyboard();
+                } else if (section < sectionHeaders.size()) {
+                    scroll.smoothScrollTo(0,
+                            sectionHeaders.get(section).getTop());
+                }
+            });
+            sectionButtons[i] = b;
+            bottom.addView(b, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        }
+        ImageButton del = iconButton(R.drawable.ic_ms_backspace,
+                theme.suggestText, "حذف");
+        del.setOnClickListener(v -> { feedback(); deleteBefore(); afterEdit(); });
+        bottom.addView(del, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        emojiPanel.addView(bottom, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
+
+        final Runnable highlight = () -> {
+            for (int i = 0; i < sectionButtons.length; i++) {
+                boolean active = emojiKeyword == null && i == emojiSection;
+                if (active) {
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setColor(Color.argb(52, 217, 169, 63));
+                    bg.setCornerRadius(dp(12));
+                    bg.setStroke(dp(1), theme.accent);
+                    sectionButtons[i].setBackground(bg);
+                } else {
+                    sectionButtons[i].setBackgroundColor(Color.TRANSPARENT);
+                }
+            }
+        };
+        highlight.run();
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            emojiScrollY = y;
+            if (emojiKeyword != null) return;
+            int[] tops = new int[sectionHeaders.size()];
+            for (int i = 0; i < tops.length; i++)
+                tops[i] = sectionHeaders.get(i).getTop();
+            int current = Logic.emojiSectionAt(y, tops);
+            if (current != emojiSection) {
+                emojiSection = current;
+                highlight.run();
+            }
+        });
+        scroll.post(() -> {
+            if (emojiPendingSection >= 0
+                    && emojiPendingSection < sectionHeaders.size()) {
+                emojiSection = emojiPendingSection;
+                emojiPendingSection = -1;
+                scroll.scrollTo(0, sectionHeaders.get(emojiSection).getTop());
+                highlight.run();
+            } else {
+                scroll.scrollTo(0, emojiScrollY);
+            }
+        });
+    }
+
+    /** One section of the continuous emoji scroll: gold header plus an
+     *  8-column (4 for kaomoji) grid of large, comfortable cells. */
+    private void addEmojiSection(LinearLayout content, Prefs.Theme theme,
+                                 String title, List<String> items,
+                                 int perRow, boolean textFaces,
+                                 java.util.List<View> sectionHeaders) {
+        TextView header = new TextView(this);
+        header.setText(title);
+        header.setTextColor(theme.accent);
+        header.setTextSize(13.5f);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(8), dp(12), dp(2));
+        content.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)));
+        sectionHeaders.add(header);
+        if (items == null || items.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("لا شيء هنا بعد");
+            empty.setTextColor(theme.hint);
+            empty.setTextSize(13);
+            empty.setGravity(Gravity.CENTER);
+            content.addView(empty, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(40)));
+            return;
+        }
         for (int i = 0; i < items.size(); i += perRow) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int j = i; j < Math.min(i + perRow, items.size()); j++) {
                 final String item = items.get(j);
-                Button b = new Button(this);
-                b.setText(item);
-                b.setTextSize(textFaces || item.length() > 4 ? 14 : 25);
-                b.setTextColor(theme.text);
-                b.setBackgroundColor(Color.TRANSPARENT);
-                b.setAllCaps(false);
-                b.setMinHeight(dp(50));
-                b.setPadding(0, dp(6), 0, dp(6));
-                b.setOnClickListener(v -> {
+                TextView cell = new TextView(this);
+                cell.setText(item);
+                cell.setTextSize(textFaces || item.length() > 4 ? 14 : 24);
+                cell.setTextColor(theme.text);
+                cell.setGravity(Gravity.CENTER);
+                cell.setIncludeFontPadding(false);
+                cell.setClickable(true);
+                cell.setOnClickListener(v -> {
                     feedback();
                     commitRaw(item);
-                    prefs.saveRecentEmoji(Logic.recentEmojiAdd(
-                            prefs.recentEmoji(), item, 32));
+                    if (!textFaces)
+                        prefs.saveRecentEmoji(Logic.recentEmojiAdd(
+                                prefs.recentEmoji(), item, 32));
                 });
-                if (Logic.acceptsSkinTone(item)) {
-                    b.setOnLongClickListener(v -> {
+                if (!textFaces && Logic.acceptsSkinTone(item)) {
+                    cell.setOnLongClickListener(v -> {
                         feedback();
                         emojiToneBase = item;
                         refreshKeyboard();
                         return true;
                     });
                 }
-                row.addView(b, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(cell,
+                        new LinearLayout.LayoutParams(0, dp(48), 1f));
             }
-            grid.addView(row);
+            // pad a short last row so cells keep their column width
+            for (int j = Math.min(i + perRow, items.size());
+                 j < i + perRow; j++)
+                row.addView(new View(this),
+                        new LinearLayout.LayoutParams(0, dp(48), 1f));
+            content.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         }
-        scroll.addView(grid);
-        emojiPanel.addView(scroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    }
 
-        // v4.4: category tabs at the bottom in the universal order
-        // (recent, faces, people, nature, food, activities, travel,
-        // objects, symbols, flags, text faces), glyph + Arabic label.
-        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
-        tabsScroll.setHorizontalScrollBarEnabled(false);
-        tabsScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = new String[Dict.EMOJI_CATEGORIES.length + 2];
-        names[0] = "الأخيرة";
-        System.arraycopy(Dict.EMOJI_CATEGORIES, 0, names, 1,
-                Dict.EMOJI_CATEGORIES.length);
-        names[textFacesTab] = "وجوه نصية";
-        for (int i = 0; i < names.length; i++) {
-            boolean active = emojiKeyword == null && i == emojiCategory;
-            String glyph = i < Dict.EMOJI_TAB_GLYPHS.length
-                    ? Dict.EMOJI_TAB_GLYPHS[i] : "";
-            Button tab = stripButton(glyph + " " + names[i],
-                    active ? theme.accent : theme.suggestText, active);
-            tab.setTextSize(13);
-            final int idx = i;
-            tab.setOnClickListener(v -> {
-                emojiCategory = idx;
-                emojiKeyword = null;
-                emojiToneBase = null;
-                refreshKeyboard();
-            });
-            tabs.addView(tab);
+    /** One decorated-greetings section: two phrase buttons per row. */
+    private void addPhraseSection(LinearLayout content, Prefs.Theme theme,
+                                  String title, List<String> items,
+                                  java.util.List<View> sectionHeaders) {
+        TextView header = new TextView(this);
+        header.setText(title);
+        header.setTextColor(theme.accent);
+        header.setTextSize(13.5f);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(12), dp(8), dp(12), dp(2));
+        content.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34)));
+        sectionHeaders.add(header);
+        if (items == null) return;
+        for (int i = 0; i < items.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            for (int j = i; j < Math.min(i + 2, items.size()); j++) {
+                final String item = items.get(j);
+                Button b = new Button(this);
+                b.setText(item);
+                b.setTextSize(14);
+                b.setTextColor(theme.text);
+                b.setBackgroundColor(Color.TRANSPARENT);
+                b.setAllCaps(false);
+                b.setMaxLines(2);
+                b.setPadding(dp(6), dp(4), dp(6), dp(4));
+                b.setOnClickListener(v -> { feedback(); commitRaw(item); });
+                row.addView(b, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            }
+            content.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(52)));
         }
-        tabsScroll.addView(tabs);
-        emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
-
-        LinearLayout bottom = new LinearLayout(this);
-        bottom.setOrientation(LinearLayout.HORIZONTAL);
-        Button back = stripButton(arabic ? "أبجد" : "ABC", theme.suggestText, true);
-        back.setOnClickListener(v -> { mode = MODE_LETTERS; refreshKeyboard(); });
-        bottom.addView(back, new LinearLayout.LayoutParams(0, dp(54), 1.4f));
-        Button space = stripButton(arabic ? "العربية" : "English",
-                theme.suggestText, false);
-        space.setOnClickListener(v -> onKey(spaceKey()));
-        bottom.addView(space, new LinearLayout.LayoutParams(0, dp(54), 3f));
-        ImageButton del = iconButton(R.drawable.ic_ms_backspace,
-                theme.suggestText, "حذف");
-        del.setOnClickListener(v -> { feedback(); deleteBefore(); afterEdit(); });
-        bottom.addView(del, new LinearLayout.LayoutParams(0, dp(54), 1.2f));
-        if ("↵".equals(enterLabel)) {
-            ImageButton enter = iconButton(R.drawable.ic_ms_keyboard_return,
-                    theme.accent, "إدخال");
-            enter.setOnClickListener(v -> onKey(enterKey()));
-            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(54), 1.4f));
-        } else {
-            Button enter = stripButton(enterLabel, theme.accent, true);
-            enter.setOnClickListener(v -> onKey(enterKey()));
-            bottom.addView(enter, new LinearLayout.LayoutParams(0, dp(54), 1.4f));
-        }
-        emojiPanel.addView(bottom);
     }
 
     private Layouts.Key spaceKey() {
@@ -1372,6 +1602,7 @@ public final class KeyboardService extends InputMethodService
         tabsScroll.addView(tabs);
         emojiPanel.addView(tabsScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
+        // (tabs themselves are 42dp inside, with margins — no overlap)
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
@@ -1396,10 +1627,10 @@ public final class KeyboardService extends InputMethodService
                     feedback();
                     commitRaw(item);
                 });
-                row.addView(b, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(b, new LinearLayout.LayoutParams(0, dp(48), 1f));
             }
-            grid.addView(row);
+            grid.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         }
         scroll.addView(grid);
         emojiPanel.addView(scroll, new LinearLayout.LayoutParams(

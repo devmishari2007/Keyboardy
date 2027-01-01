@@ -1,5 +1,17 @@
 # سجل التغييرات / Changelog
 
+## v4.5
+- نوافذ الضغط المطول كلها (نطاقات @، تشكيل النقطة، رموز الإنجليزي، بدائل الحروف) محكومة بحدود داخل منطقة الكيبورد: تظهر كاملة فوق المفتاح وتصغر خلاياها بدل أن تُقص عند أي حافة، بكل أحجام الكيبورد والاتجاهين. أصلح قص نافذة النطاقات أسفل الشاشة.
+- Every long-press popup (@ domains, dot diacritics, English symbols, letter alternates) is bounded inside the keyboard area: fully visible above its key, cells shrinking instead of clipping at any edge, at every keyboard size and orientation. Fixes the domains popup clipping off the bottom.
+- شريط التلميحات يوزع العرض بقياس النص الفعلي ويصغّر الخط عند الحاجة؛ لا اقتراح مقصوص بنقاط أبدًا.
+- The suggestion strip redistributes width by measured text and shrinks the font when needed; no suggestion is ever ellipsized.
+- أُلغيت فقاعة معاينة الحرف وتأثير حركتها نهائيًا (ترحيل يطفئ الإعداد القديم)؛ إبراز المفتاح المضغوط لوني ثابت فقط.
+- The key-preview bubble and its pop effect are removed entirely (migration turns the old setting off); press feedback is a static colour highlight only.
+- لوحة الإيموجي بتمرير عمودي مستمر يكمل التصنيفات وراء بعضها عند السحب لتحت (الأخيرة، وجوه وقلوب، أشخاص وأيدي وأنشطة، طبيعة وحيوانات، طعام وشراب، سفر ومواصلات، أشياء وملابس، رموز، أعلام والدول العربية أولًا) بلا صفحات منفصلة، مع شريط أيقونات تصنيفات سفلي يقفز لقسمه ويُبرز القسم الحالي أثناء التمرير، وتبويبات علوية إيموجي | وجوه نصية | تحيات مزخرفة، وبحث عربي وحذف ورجوع للكيبورد وإعدادات، وشبكة 8 أعمدة كبيرة. لا رسم ولا ملصقات مدّعاة.
+- Emoji panel is one continuous vertical scroll through the categories (recent, faces & hearts, people/hands/activities, nature, food, travel, objects & clothes, symbols, flags with Arab countries first), no separate pages, with a bottom category icon bar that jumps to a section and highlights the current one while scrolling, top tabs Emoji | Kaomoji | Decorated greetings, Arabic search, delete, back-to-keyboard and settings, and a large 8-column grid. No drawing or sticker pack is claimed.
+- حُدّث نص الواجهة الرئيسية لوصف النسخة الحالية.
+- Main-screen text updated to describe the current version.
+
 ## v4.4
 - تلميحات بقاموس تردد حقيقي: 9,000 كلمة عربية و7,000 إنجليزية مرتبة بالتردد من FrequencyWords/OpenSubtitles 2018 (CC BY-SA 4.0، انظر NOTICE.md) فوق كلمات التطبيق وعباراته، بفهرس بادئات وتصحيح قريب وإكمال جملة وتعلّم محلي. جودة مقاسة: المقصودة ضمن أول 3 في 49/53 عربية يومية و51/52 إنجليزية؛ سرعة نحو 33 ميكروثانية/استعلام.
 - Frequency-dictionary suggestions: 9,000 Arabic + 7,000 English frequency-ranked words from FrequencyWords/OpenSubtitles 2018 (CC BY-SA 4.0, see NOTICE.md) over the app's own words/phrases, prefix-indexed with near-miss correction, sentence completion and local learning. Measured: intended word in top 3 for 49/53 everyday Arabic and 51/52 English words; ~33 µs/query.

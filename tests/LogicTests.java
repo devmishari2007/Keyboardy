@@ -590,6 +590,80 @@ public final class LogicTests {
                 Logic.skinToneVariants("👍").size() == 5
                 && Logic.skinToneVariants("👍").get(0).startsWith("👍"));
 
+
+        // ---- v4.5: popup bounds, hint fitting, preview off, emoji ----
+        // @ domains: bottom-row key, 2x3 grid — the screenshot bug
+        // (popup flipped below the key and clipped www./.com)
+        float[] dom = Logic.popupBounds(360, 206, 4, 104, 36, 50,
+                2, 3, 170, 56, 4, 6, 5);
+        check("domains popup inside keyboard",
+                dom[0] - 5 >= 4 && dom[1] - 5 >= 4
+                && dom[0] + dom[2] * 2 + 5 <= 356
+                && dom[1] + dom[3] * 3 + 5 <= 202);
+        check("domains popup above key", dom[1] + dom[3] * 3 <= 104);
+        // diacritics: bottom dot key, 8x2 grid, small keyboard
+        float[] dia = Logic.popupBounds(360, 190, 268, 140, 30, 46,
+                8, 2, 52, 56, 4, 6, 5);
+        check("diacritics popup inside keyboard",
+                dia[0] - 5 >= 4 && dia[1] - 5 >= 4
+                && dia[0] + dia[2] * 8 + 5 <= 356
+                && dia[1] + dia[3] * 2 + 5 <= 186);
+        // letter alternates: top-row key, one row, landscape width
+        float[] alt = Logic.popupBounds(800, 150, 760, 2, 36, 36,
+                5, 1, 52, 54, 4, 6, 5);
+        check("alternates popup inside landscape",
+                alt[0] - 5 >= 4 && alt[1] - 5 >= 4
+                && alt[0] + alt[2] * 5 + 5 <= 796
+                && alt[1] + alt[3] + 5 <= 146);
+        check("alternates popup below top key", alt[1] >= 38);
+        // large keyboard size + narrow width still bounded
+        float[] big = Logic.popupBounds(320, 222, 280, 120, 34, 58,
+                2, 3, 170, 56, 4, 6, 5);
+        check("domains popup bounded narrow/large",
+                big[0] - 5 >= 4 && big[1] - 5 >= 4
+                && big[0] + big[2] * 2 + 5 <= 316
+                && big[1] + big[3] * 3 + 5 <= 218);
+
+        check("hint scale fits already",
+                Logic.suggestionScale(new float[]{40, 90, 70}, 220) == 1f);
+        float hintScale = Logic.suggestionScale(
+                new float[]{45, 115, 90}, 220);
+        check("hint scale shrinks to fit",
+                hintScale < 1f && (45 + 115 + 90) * hintScale <= 220.01f);
+        check("hint scale floor",
+                Logic.suggestionScale(new float[]{900}, 100) >= 0.45f);
+
+        check("key preview bubble off", !Logic.keyPreviewBubbleEnabled());
+
+        check("emoji sections order",
+                Logic.EMOJI_SECTION_NAMES.length == 9
+                && Logic.EMOJI_SECTION_NAMES[0].equals("الأخيرة")
+                && Logic.EMOJI_SECTION_NAMES[1].equals("وجوه وقلوب")
+                && Logic.EMOJI_SECTION_NAMES[8].equals("أعلام"));
+        check("emoji faces+hearts section",
+                Logic.emojiSectionItems(1, null).contains("😀")
+                && Logic.emojiSectionItems(1, null).contains("❤️"));
+        check("emoji people+activities merged",
+                Logic.emojiSectionItems(2, null).contains("👍")
+                && Logic.emojiSectionItems(2, null).contains("⚽"));
+        check("emoji clothes in objects section",
+                Logic.emojiSectionItems(6, null).contains("👕")
+                && Logic.emojiSectionItems(6, null).contains("👖"));
+        java.util.List<String> flags = Logic.emojiSectionItems(8, null);
+        check("flags arab countries first",
+                flags.get(0).equals("🇾🇪") && flags.get(1).equals("🇸🇦")
+                && flags.indexOf("🇪🇬") < flags.indexOf("🇺🇸"));
+        check("emoji recent section",
+                Logic.emojiSectionItems(0,
+                        java.util.Arrays.asList("🔥")).get(0).equals("🔥"));
+        int[] tops = {0, 200, 900, 1500};
+        check("emoji section at scroll top",
+                Logic.emojiSectionAt(0, tops) == 0);
+        check("emoji section at scroll middle",
+                Logic.emojiSectionAt(950, tops) == 2);
+        check("emoji section at scroll end",
+                Logic.emojiSectionAt(5000, tops) == 3);
+
         // performance: thousands of mixed suggestion queries stay fast
         String[] queries = {"السلا", "السلام", "صباح", "كيف", "شكرا",
                 "hel", "thank", "الجامعة", "اجتماع", "مدر"};

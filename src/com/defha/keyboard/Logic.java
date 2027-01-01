@@ -984,6 +984,139 @@ public final class Logic {
         return out;
     }
 
+    // ---------- v4.5: continuous emoji sections ----------
+
+    /** Emoji panel sections in continuous-scroll order (reference
+     *  layout): recent, faces & hearts, people/hands/activities,
+     *  nature, food, travel, objects & clothes, symbols, flags. */
+    public static final String[] EMOJI_SECTION_NAMES = {
+        "الأخيرة", "وجوه وقلوب", "أشخاص وأيدي وأنشطة", "طبيعة وحيوانات",
+        "طعام وشراب", "سفر ومواصلات", "أشياء وملابس", "رموز", "أعلام"
+    };
+    public static final String[] EMOJI_SECTION_GLYPHS = {
+        "🕐", "😀", "🧑", "🐶", "🍔", "🚗", "👕", "⭐", "🏳️"
+    };
+
+    /** Items of one continuous emoji section. Flags keep the Dict
+     *  order, which puts Arab countries first. */
+    public static List<String> emojiSectionItems(int section,
+                                                 List<String> recent) {
+        List<String> out = new ArrayList<>();
+        switch (section) {
+            case 0:
+                if (recent != null) out.addAll(recent);
+                break;
+            case 1: addAllUnique(out, Dict.EMOJI[0]); break;
+            case 2:
+                addAllUnique(out, Dict.EMOJI[1]);
+                addAllUnique(out, Dict.EMOJI[4]); // activities
+                break;
+            case 3: addAllUnique(out, Dict.EMOJI[2]); break;
+            case 4: addAllUnique(out, Dict.EMOJI[3]); break;
+            case 5: addAllUnique(out, Dict.EMOJI[5]); break;
+            case 6:
+                addAllUnique(out, Dict.EMOJI[6]);
+                addAllUnique(out, new String[]{
+                        "👔", "👖", "🧥", "🧣", "🧤", "👙", "👘", "🥻",
+                        "🩱", "🩳", "👠", "👡", "👢", "🎩", "👒", "🎓",
+                        "⛑️", "💄", "💍", "👜", "👛", "👝", "🧦", "🩴"});
+                break;
+            case 7: addAllUnique(out, Dict.EMOJI[7]); break;
+            case 8: addAllUnique(out, Dict.EMOJI[8]); break;
+            default: break;
+        }
+        return out;
+    }
+
+    private static void addAllUnique(List<String> out, String[] items) {
+        for (String item : items) if (!out.contains(item)) out.add(item);
+    }
+
+    /** Current emoji section for a scroll position: the last section
+     *  whose header top has reached the viewport top (with a small
+     *  look-ahead so the bottom bar highlights as a section arrives). */
+    public static int emojiSectionAt(int scrollY, int[] sectionTops) {
+        if (sectionTops == null || sectionTops.length == 0) return 0;
+        int current = 0;
+        for (int i = 0; i < sectionTops.length; i++)
+            if (sectionTops[i] <= scrollY + 24) current = i;
+        return current;
+    }
+
+    // ---------- v4.5: bounded popups, unclipped hints, no preview ----------
+
+    /**
+     * Bounds for a long-press popup grid, always fully inside the
+     * keyboard view. Returns {left, top, cellWidth, cellHeight} for the
+     * cells themselves; {@code frame} is the decorative padding drawn
+     * around them and is included in the containment calculation.
+     *
+     * The popup prefers to sit above its key. When the desired height
+     * does not fit above (the v4.4 @-domains bug: it flipped below a
+     * bottom-row key and ran off the screen), it stays on the roomier
+     * side and its cells shrink instead of clipping. The same clamping
+     * applies horizontally and in landscape / every keyboard size.
+     */
+    public static float[] popupBounds(float viewWidth, float viewHeight,
+                                      float keyX, float keyY,
+                                      float keyWidth, float keyHeight,
+                                      int cols, int rows,
+                                      float desiredCellWidth,
+                                      float desiredCellHeight,
+                                      float margin, float gap, float frame) {
+        cols = Math.max(1, cols);
+        rows = Math.max(1, rows);
+        float availW = Math.max(1f, viewWidth - 2f * (margin + frame));
+        float cellW = Math.min(desiredCellWidth, availW / cols);
+        float availH = Math.max(1f, viewHeight - 2f * (margin + frame));
+        float cellH = Math.min(desiredCellHeight, availH / rows);
+
+        float above = keyY - gap - frame - margin;
+        float below = viewHeight - margin - frame
+                - (keyY + keyHeight + gap);
+        float desiredH = cellH * rows;
+        boolean placeAbove = above >= desiredH || above >= below;
+        float sideSpace = Math.max(1f, placeAbove ? above : below);
+        if (desiredH > sideSpace) cellH = sideSpace / rows;
+
+        float popupW = cellW * cols;
+        float popupH = cellH * rows;
+        float left = keyX + keyWidth / 2f - popupW / 2f;
+        left = Math.max(margin + frame,
+                Math.min(left, viewWidth - margin - frame - popupW));
+        float top = placeAbove
+                ? keyY - gap - popupH
+                : keyY + keyHeight + gap;
+        top = Math.max(margin + frame,
+                Math.min(top, viewHeight - margin - frame - popupH));
+        return new float[]{left, top, cellW, cellH};
+    }
+
+    /**
+     * Uniform scale for the suggestion strip: 1 when every measured
+     * label already fits the available width, otherwise the exact
+     * shrink factor that makes the whole row fit. Labels are never
+     * ellipsized; the strip redistributes width by measured text and
+     * only then reduces the font.
+     */
+    public static float suggestionScale(float[] measuredWidths,
+                                        float availableWidth) {
+        if (measuredWidths == null || measuredWidths.length == 0
+                || availableWidth <= 0) return 1f;
+        float total = 0f;
+        for (float w : measuredWidths) total += Math.max(0f, w);
+        if (total <= availableWidth) return 1f;
+        return Math.max(0.45f, availableWidth / total);
+    }
+
+    /** v4.5: the key-preview bubble / pop effect is off. Press feedback
+     *  is a static colour highlight on the key itself only. The stored
+     *  preference is migrated off once; this decision keeps the bubble
+     *  from ever drawing again. */
+    public static boolean keyPreviewBubbleEnabled() {
+        return false;
+    }
+
     // ---------- backup format ----------
 
     public static final int BACKUP_VERSION = 2;

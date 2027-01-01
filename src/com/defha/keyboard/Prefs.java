@@ -39,6 +39,7 @@ public final class Prefs {
     public static final String V3_MIGRATED = "v3_migrated";     // one-time v3.0 defaults
     public static final String V4_MIGRATED = "v4_migrated";     // one-time v4.0 proportions
     public static final String V44_MIGRATED = "v44_migrated";   // one-time v4.4 size/gestures
+    public static final String V45_MIGRATED = "v45_migrated";   // one-time v4.5 preview off
     public static final String ROW_HEIGHT_DP = "row_height_dp"; // 44..68
     public static final String GAP_H = "gap_h";                 // dp 0..10
     public static final String GAP_V = "gap_v";                 // dp 0..12
@@ -139,6 +140,19 @@ public final class Prefs {
         migrateV3();
         migrateV4();
         migrateV44();
+        migrateV45();
+    }
+
+    /** One-time v4.5 correction: the user does not want the key
+     *  preview bubble / pop effect. Turn the stored setting off once;
+     *  preview() also stays false so an old backup cannot revive it.
+     *  Press feedback is a static colour highlight only. */
+    private void migrateV45() {
+        if (sp.getBoolean(V45_MIGRATED, false)) return;
+        sp.edit()
+                .putBoolean(PREVIEW, false)
+                .putBoolean(V45_MIGRATED, true)
+                .apply();
     }
 
     /** One-time v4.0 proportions on update: a real keyboard is one top
@@ -214,7 +228,8 @@ public final class Prefs {
     public int gapDp() { return clamp(getInt(KEY_GAP, 3), 0, 10); }
     public boolean showHints() { return getBool(SHOW_HINTS, true); }
     public boolean numberRow() { return getBool(NUMBER_ROW, false); }
-    public boolean preview() { return getBool(PREVIEW, true); }
+    /** v4.5: preview bubble removed at the user's request. */
+    public boolean preview() { return Logic.keyPreviewBubbleEnabled(); }
     public String language() { return getString(LANGUAGE, "ar"); }
     public boolean autoCap() { return getBool(AUTO_CAP, true); }
     public boolean autoSpace() { return getBool(AUTO_SPACE, true); }

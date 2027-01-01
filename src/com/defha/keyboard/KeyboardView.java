@@ -407,7 +407,8 @@ public final class KeyboardView extends View {
                 }
             }
         }
-        drawPreview(canvas);
+        // v4.5: no key-preview bubble / pop effect — the pressed key
+        // only changes colour, statically, in place.
         drawPopup(canvas);
     }
 
@@ -475,35 +476,6 @@ public final class KeyboardView extends View {
         }
     }
 
-    private void drawPreview(Canvas canvas) {
-        if (pressedKey == null || popupKey != null || gestureFired) return;
-        if (!prefs.preview()) return;
-        Layouts.Key k = pressedKey;
-        if (k.action != Layouts.A_CHAR && k.action != Layouts.A_DOT) return;
-        if (k.smallText) return;
-        float pw = Math.max(k.w * 1.3f, dp(54));
-        float ph = dp(62);
-        float px = clamp(k.x + k.w / 2f - pw / 2f, dp(2), getWidth() - pw - dp(2));
-        float py = k.y - ph - dp(6);
-        if (py < dp(2)) py = k.y + k.h + dp(6);
-        paint.setColor(royal() ? Color.parseColor("#171410") : theme.accent);
-        rect.set(px, py, px + pw, py + ph);
-        canvas.drawRoundRect(rect, dp(12), dp(12), paint);
-        if (royal()) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.4f));
-            paint.setColor(theme.accent);
-            canvas.drawRoundRect(rect, dp(12), dp(12), paint);
-            paint.setStyle(Paint.Style.FILL);
-        }
-        textPaint.setColor(royal() ? theme.text : Color.WHITE);
-        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        textPaint.setTextSize(dp(31) * prefs.fontScalePct() / 100f);
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
-        canvas.drawText(k.label, px + pw / 2f, py + ph / 2f - (fm.ascent + fm.descent) / 2f,
-                textPaint);
-    }
-
     // v4.4: long-press popup as a big gold-framed grid (dot-key
     // diacritics/symbols 8x2, @ domains 2x3, letter alternates one row).
     private int popupCols() {
@@ -519,7 +491,9 @@ public final class KeyboardView extends View {
         return (popupKey.alternates.length + cols - 1) / cols;
     }
 
-    private float popupCellWidth() {
+    /** Desired (unclamped) popup cell width before Logic.popupBounds
+     *  shrinks it to keep the whole popup inside the keyboard. */
+    private float desiredPopupCellWidth() {
         if (popupKey == null) return dp(46);
         int cols = popupCols();
         float maxCell = cols <= 2 ? dp(170) : dp(52);
@@ -529,22 +503,23 @@ public final class KeyboardView extends View {
         return cell;
     }
 
-    private float popupCellHeight() {
-        return popupRows() > 1 ? dp(56) : dp(54);
+    /** v4.5: every long-press popup (domains, diacritics, symbols,
+     *  letter alternates) is bounded by Logic.popupBounds: fully
+     *  inside the keyboard view including its gold frame, above the
+     *  key when possible, cells shrinking instead of clipping at any
+     *  keyboard size or orientation. */
+    private float[] popupBounds() {
+        return Logic.popupBounds(getWidth(), getHeight(),
+                popupKey.x, popupKey.y, popupKey.w, popupKey.h,
+                popupCols(), popupRows(),
+                desiredPopupCellWidth(), popupRows() > 1 ? dp(56) : dp(54),
+                dp(4), dp(6), dp(5));
     }
 
-    private float popupLeft() {
-        float pw = popupCellWidth() * popupCols();
-        return clamp(popupKey.x + popupKey.w / 2f - pw / 2f, dp(4),
-                Math.max(dp(4), getWidth() - pw - dp(4)));
-    }
-
-    private float popupTop() {
-        float ph = popupCellHeight() * popupRows();
-        float py = popupKey.y - ph - dp(10);
-        if (py < dp(2)) py = popupKey.y + popupKey.h + dp(10);
-        return py;
-    }
+    private float popupCellWidth() { return popupBounds()[2]; }
+    private float popupCellHeight() { return popupBounds()[3]; }
+    private float popupLeft() { return popupBounds()[0]; }
+    private float popupTop() { return popupBounds()[1]; }
 
     /** Popup cell index at a point, or -1 when outside the popup. */
     private int popupIndexAt(float x, float y) {
@@ -592,8 +567,14 @@ public final class KeyboardView extends View {
                     ? popupKey.altLabels[i] : alts[i];
             textPaint.setColor(theme.text);
             textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            textPaint.setTextSize(dp(label.length() > 4 ? 16
-                    : label.length() > 2 ? 19 : 23));
+            float labelSize = dp(label.length() > 4 ? 16
+                    : label.length() > 2 ? 19 : 23);
+            labelSize = Math.min(labelSize, cellH * 0.46f);
+            textPaint.setTextSize(labelSize);
+            float measuredLabel = textPaint.measureText(label);
+            float maxLabelW = Math.max(dp(12), cellW - dp(10));
+            if (measuredLabel > maxLabelW && measuredLabel > 0)
+                textPaint.setTextSize(labelSize * maxLabelW / measuredLabel);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             canvas.drawText(label, cx + cellW / 2f,
                     cy + cellH / 2f - (fm.ascent + fm.descent) / 2f, textPaint);
@@ -615,7 +596,7 @@ public final class KeyboardView extends View {
 
     private void invalidateKey(Layouts.Key k) {
         if (k == null) { invalidate(); return; }
-        int pad = (int) dp(70);
+        int pad = (int) dp(4); // static highlight only, no bubble area
         invalidate((int) k.x - pad, (int) k.y - pad,
                 (int) (k.x + k.w) + pad, (int) (k.y + k.h) + pad);
     }
